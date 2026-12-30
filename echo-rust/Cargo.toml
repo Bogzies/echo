@@ -1,0 +1,53 @@
+[package]
+name = "echo-rust"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Echo - free game capture for Windows (Rust version)"
+
+[[bin]]
+name = "EchoRust"
+path = "src/main.rs"
+
+[features]
+default = []
+# "ship": becomes the real Echo (same names, folders and settings), so the normal update can replace the Python one
+ship = []
+# the shipping version under another name, to test it beside an installed Echo
+shiptest = ["ship"]
+
+[dependencies]
+windows-sys = { version = "0.101", features = [
+  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_JobObjects",
+  "Win32_System_SystemInformation", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Environment", "Win32_System_Performance", "Win32_System_SystemServices",
+  "Win32_Storage_FileSystem", "Win32_Media", "Win32_UI_Shell", "Win32_UI_HiDpi", "Win32_Security",
+  "Win32_Networking_WinHttp", "Win32_System_IO", "Win32_System_Pipes", "Win32_UI_Accessibility" ] }
+windows = { version = "0.101", features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem",
+  "Win32_Devices_FunctionDiscovery", "Win32_System_Threading",
+  "Win32_Graphics_DirectComposition", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_Dxgi", "Win32_Graphics_Imaging" ] }
+windows-numerics = "0.101"
+windows-core = "0.101"
+freetype-sys = { version = "0.24", features = ["bundled"] }
+png = "0.18"
+zune-jpeg = "0.5"
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+sha2 = "0.11"
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+debug = 1
+strip = "none"
+
+[patch.crates-io]
+freetype-sys = { path = "vendor/freetype-sys" }

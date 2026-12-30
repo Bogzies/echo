@@ -9,8 +9,8 @@ body:
     id: version
     attributes:
       label: Echo version
-      description: Right-click Echo's tray icon; the version is at the top of the menu.
-      placeholder: Beta V40
+      description: Open Settings (the gear) and then System; the version is at the bottom.
+      placeholder: Beta V60
     validations:
       required: true
   - type: input

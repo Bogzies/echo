@@ -1,0 +1,7 @@
+target/
+dist/
+# local helpers, with paths of one PC
+.cargo/
+b.sh
+tests_py/
+installer/try-here.ps1

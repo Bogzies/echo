@@ -21,7 +21,10 @@ Free and open source · Windows 10 & 11 (64-bit) · [What's new](https://github.
 - **Screenshots** of the moment you pressed the keys, even in games where normal screenshots come out black.
 - **Recordings** you start and stop yourself.
 - **Game sound and voice chat** in every clip. Your own mic only if you turn it on.
-- **Trim** clips right in the menu. Save the trim as a new clip, or replace the original.
+- **Edit videos** right in the menu: trim, cut, crop, change the speed or volume, or save a frame as a picture.
+- **Edit pictures:** crop, or blur a part.
+- **Your voice kept separate** (when your mic is on), so you can mute it, or just a part of it, later.
+- **See all your captures** in one row, without leaving the game.
 - **A folder for each game**, named after the game.
 - **Only while gaming** (optional): Echo captures only while a game is in front, and stays out of the way the rest of the time.
 - **Light on your PC.** Uses your graphics card's video encoder (NVIDIA, AMD or Intel), so games barely slow down.
@@ -37,23 +40,33 @@ Free and open source · Windows 10 & 11 (64-bit) · [What's new](https://github.
 
 ![Save recent gameplay](images/2-save-gameplay.png)
 
-**Watch your captures.** Open a clip right in the menu to play it, trim it, delete it or find it in its folder. Use ↑ ↓ to flip through older captures.
+**See all.** Every video and picture you've saved, in one row. Show only videos or only pictures if you like.
 
-![Previewing a clip](images/3-preview.png)
+![Every capture in one row](images/3-see-all.png)
 
-**Trim.** Move the start and end, watch the part you picked, and press Enter. Then choose **Save as new clip** (the original stays as it is) or **Replace original** (the original goes to the Recycle Bin, so you can still get it back).
+**Watch your captures.** Open a clip right in the menu to play it, edit it, delete it or find it in its folder. Click its title to rename it. Use ↑ ↓ to flip through older captures.
 
-![Watching a clip in the menu and trimming it to the best part](images/watch-and-trim.gif)
+![Watching a clip](images/4-watch.png)
 
-![Save as new clip or replace the original](images/4b-trim-save.png)
+**Edit a video.** Trim, cut, crop, change the speed or volume, or save a frame as a picture. Then choose **Save a copy** (the original stays as it is) or **Replace original** (the original goes to the Recycle Bin, so you can still get it back).
 
-**Settings.** Tabs down the left (Shortcuts, Saving, Video, Sound, Look, System) keep everything a click away: shortcuts, save folder, video quality, resolution, frame rate, sound, microphone and more. Press **Tab** to go to the next tab.
+![Watching a clip, trimming it and saving the edit](images/watch-and-edit.gif)
 
-![Settings](images/5-settings.png)
+Your voice and your PC's sound are saved separately, so you can mute either one, or just a part of it.
 
-**Menu styles.** Pick a look in Settings → **Look** → Menu style: Classic, Midnight, Neon, Sunset, Forest, Light, Aero, Aero Night, Forest Glass, Abyss, Bio, Storm or DORFic. Aero and Aero Night are inspired by Frutiger Aero (glossy buttons, sky-blue glass, bubbles); Forest Glass, Abyss, Bio, Storm and DORFic are its dark, moody side. Each one styles the menu, Settings, notices and tray menu together, and the menu changes as you pick.
+![Muting a part of your voice](images/5-edit-volume.png)
 
-![Going through the menu styles in Settings](images/menu-styles.gif)
+**Edit a picture.** Crop it, or blur what you don't want to show.
+
+![Blurring a part of a picture](images/5-edit-blur.png)
+
+**Settings.** Tabs along the top (Shortcuts, Saving, Video, Sound, Look, System) keep everything a click away: shortcuts, save folder, video quality, which screen to record, sound, microphone and more. Press **Tab** to go to the next tab.
+
+![Settings](images/8-settings.png)
+
+**Looks.** Fifteen looks for the menu, Settings, notices and tray menu, each with a small preview. Click one and everything changes at once.
+
+![Going through the looks in Settings](images/looks.gif)
 
 **Notices.** A small notice confirms every save; click it to see the file. While you record, a REC timer shows how long it's been going.
 
@@ -81,13 +94,15 @@ Free and open source · Windows 10 & 11 (64-bit) · [What's new](https://github.
 | **Enter** | Select |
 | **Esc** | Back / close |
 
-In the trim screen: **← →** moves 1 second, **↑ ↓** switches between start and end. Click the video or press **Space** to pause; while paused, moving the start or end shows that exact frame.
+While watching or editing, click the video or press **Space** to pause. In Edit, **Ctrl + Z** undoes your last change.
 
 ## Performance
 
 Echo hands the video work to your graphics card's built-in video encoder, a separate part of the chip from the one that draws your game, so it barely touches your frame rate.
 
-Measured with Echo Beta V40, keeping the last 10 minutes with game sound, on a 4K screen showing moving 60 fps video:
+Echo was rebuilt in Rust for Beta V60. While waiting for a game it now uses about 10 MB of RAM instead of 70 MB, and its menu opens in about 0.05 seconds.
+
+The table is from before that, measured with Echo Beta V40, keeping the last 10 minutes with game sound, on a 4K screen showing moving 60 fps video:
 
 | What Echo is doing | CPU | RAM | Graphics card |
 |---|---|---|---|
@@ -112,7 +127,7 @@ Echo is made by one person, and it's open source so anyone can help.
 
 - **Found a bug?** [Report it](https://github.com/Echocapture/echo/issues/new?template=bug_report.yml). Your graphics card and the end of Echo's log help a lot.
 - **Have an idea?** [Suggest it](https://github.com/Echocapture/echo/issues/new?template=feature_request.yml).
-- **Want to code?** Echo is written in Python. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to run it from source, build the installer and send a change.
+- **Want to code?** Echo is written in Rust. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to run it from source, build the installer and send a change.
   Help testing on **AMD** and **Intel** graphics cards is especially welcome.
 
 ## Support Echo

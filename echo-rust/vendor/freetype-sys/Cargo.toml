@@ -1,0 +1,11 @@
+[package]
+name = "freetype-sys"
+version = "0.24.0"
+edition = "2018"
+license = "MIT"
+build = "build.rs"
+description = "FreeType bindings, with only the TrueType parts of FreeType built in (what Echo needs)"
+[features]
+bundled = []
+[build-dependencies]
+cc = "1"

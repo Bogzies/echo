@@ -1,4 +1,4 @@
-ECHO BETA V56
+ECHO BETA V60
 =============
 
 Echo quietly keeps the last 15 minutes of your screen and sound in the
@@ -9,7 +9,8 @@ HOW TO USE
 When Echo starts, a notice in the top-right corner says "Echo is capturing".
 Press Ctrl+Alt+C at any time. A menu slides up from the bottom of the screen.
 
-On the left, LATEST shows your newest video or screenshot.
+On the left, LATEST shows your newest video or screenshot, and SEE ALL
+shows every one of them.
 In the middle, CREATE has:
 
   - Take screenshot ........ the screen as it was when you pressed the keys
@@ -42,15 +43,18 @@ folders and their game folders. Pick it and
 it opens big in the middle of the screen
 with sound. Underneath you get:
 
-  - Trim ............ drag the start and end handles (or use the arrow keys:
-                      1 second at a time; Up/Down to switch handle), then
-                      Enter and choose "Save as new clip"
-                      (your original is kept) or "Replace original" (the
-                      original goes to the Recycle Bin).
-                      Click the video (or press Space) to pause; while
-                      paused, moving a handle shows that exact frame.
+  - Edit ............ trim, cut, crop, change the volume or speed, or save a
+                      frame as a picture. In Volume you can mute your voice
+                      or your PC's sound, or only a part of it (new clips
+                      with your microphone on). Then pick "Save a copy" (your
+                      original is kept) or "Replace original" (the original
+                      goes to the Recycle Bin).
+                      For a screenshot: crop it, or blur a part.
+  - Copy ............ screenshots only: puts the picture on the clipboard.
   - Delete .......... asks first, then moves it to the Recycle Bin.
   - Show in folder
+
+Click the title to rename the file.
 
 In the big preview, videos play with sound. Click the video (or press Space) to
 pause; move the mouse to show the controls: time, a progress bar you can click
@@ -65,23 +69,23 @@ they play on. Switch it off in Settings > Sound if you want silent clips.
 
 Your own voice is separate: turn on "Record my microphone" in Settings > Sound.
 It is off by default, so your mic never ends up in a clip by accident.
-"Microphone" picks which mic to record: while it's selected, the INPUT bar shows
-if that mic hears you (talk and watch it move). If it stays empty, the mic may
-be muted, or try another mic from the list. "Microphone volume" sets how loud you are.
+"Which one" picks the mic to record, and the "Level" bar shows if it hears you
+(talk and watch it move). If it stays empty, the mic may be muted, or try another
+mic from the list. "Volume" sets how loud you are, and "Test your mic" lets you
+hear how you'll sound. With "Keep my voice separate" on, you can change or mute
+your voice later in Edit.
 Let friends know if you share clips with their voices.
 
 SETTINGS (the gear)
 -------------------
-Settings has tabs down the left: Shortcuts, Saving, Video, Sound, Look and
-System. Click a tab, or press Tab (Shift+Tab goes back). Up/Down (or the mouse
-wheel) moves through the settings and on to the next tab, Left/Right changes a
-value, Enter edits it. You can set:
+Settings has tabs along the top: Shortcuts, Saving, Video, Sound, Look and
+System. Click a tab, or press Tab (Shift+Tab goes back). The arrow keys move and
+change values, Enter edits. You can set:
 the menu shortcut, instant clip and screenshot shortcuts, the folder where
 videos and screenshots are saved, how far back Echo keeps (5 to 30 minutes), video
 quality, resolution (your screen's own size, or smaller: 1440p, 1080p, 720p),
 frame rate, which screen to record, game sound, your microphone
-(on/off, which one and how loud) and starting with Windows. Click the < > arrows or use
-Left/Right to change a value. Changes are saved when you leave Settings.
+(on/off, which one and how loud) and starting with Windows. Changes are saved when you leave Settings.
 
 GOOD TO KNOW
 ------------
@@ -102,10 +106,10 @@ GOOD TO KNOW
   once a day; turn that off in Settings > System. To see what changed in the
   version you have, right-click the tray icon > "What's new" (or Settings >
   System > What's new).
-- Menu style: Settings > Look > "Menu style" changes how the menu, Settings,
-  notices and tray menu look: Classic, Midnight, Neon, Sunset, Forest, Light,
-  Aero, Aero Night, Forest Glass, Abyss, Bio, Storm or DORFic.
-  The menu changes as you pick, so you can try them all.
+- Looks: Settings > Look changes how the menu, Settings, notices and tray menu
+  look. Click a preview to pick one: Classic, Midnight, Neon, Sunset, Forest, Light,
+  Aero, Aero Night, Forest Glass, Abyss, Bio, Storm, DORFic,
+  Eco or Aurora.
 - Saving to an external drive? If it isn't connected when you save, Echo saves on
   this PC instead (Videos\Echo) and says so, so nothing is lost.
 - Works with windowed and borderless games. In exclusive fullscreen the menu may
