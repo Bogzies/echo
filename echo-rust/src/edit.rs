@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Edit: trim, cut, volume, crop, speed and save a frame for videos; crop and blur for pictures. Nothing touches the
 //! file until Save, and what you see is what you get. (Part of the menu in overlay.rs, in a taller window.)
 use super::*;
@@ -67,14 +68,14 @@ struct Plan {
     quiet: Vec<(usize, [f64; 2])>, // silent parts: of which sound (0: the PC, 1: your voice), from and to
     shape: Shape,
     crop: Part,
-    speed: f64,
-    part: Option<[f64; 2]>, // only this part gets the speed
+    speed: f64,                   // of the whole clip, or of what's not in a part
+    parts: Vec<([f64; 2], f64)>, // parts with a speed of their own
     boxes: Vec<(Part, bool)>, // hidden parts of a picture; true: a solid box
 }
 
 impl Plan {
     fn new(dur: f64) -> Plan {
-        Plan { a: 0.0, b: dur, cuts: vec![], vol: [1.0; 2], mute: [false; 2], quiet: vec![], shape: Shape::Whole, crop: ALL, speed: 1.0, part: None, boxes: vec![] }
+        Plan { a: 0.0, b: dur, cuts: vec![], vol: [1.0; 2], mute: [false; 2], quiet: vec![], shape: Shape::Whole, crop: ALL, speed: 1.0, parts: vec![], boxes: vec![] }
     }
 
     /// The pieces that stay: from, to, speed.
@@ -90,12 +91,16 @@ impl Plan {
             t = y;
         }
         keep.push((t, self.b));
-        let mut out = vec![];
+        let mut parts = self.parts.clone();
+        parts.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+        let mut out: Vec<(f64, f64, f64)> = vec![];
         for (x, y) in keep {
-            match self.part.filter(|p| self.speed != 1.0 && p[0] < y && p[1] > x) {
-                Some([p, q]) => out.extend([(x, p.max(x), 1.0), (p.max(x), q.min(y), self.speed), (q.min(y), y, 1.0)]),
-                None => out.push((x, y, if self.part.is_none() { self.speed } else { 1.0 })),
+            let mut t = x;
+            for ([p, q], speed) in parts.iter().filter(|p| p.0[0] < y && p.0[1] > x && p.1 != self.speed) {
+                out.extend([(t, p.max(t), self.speed), (p.max(t), q.min(y), *speed)]);
+                t = q.min(y);
             }
+            out.push((t, y, self.speed));
         }
         out.retain(|s| s.1 - s.0 > 0.03);
         out
@@ -117,6 +122,16 @@ impl Plan {
     /// The silent parts of each sound.
     fn quiet(&self) -> [Vec<[f64; 2]>; 2] {
         [0, 1].map(|i| self.quiet.iter().filter(|q| q.0 == i).map(|q| q.1).collect())
+    }
+
+    /// The other silent parts of this sound.
+    fn other_quiet(&self, i: usize, one: usize) -> Vec<[f64; 2]> {
+        self.quiet.iter().enumerate().filter(|(k, q)| *k != i && q.0 == one).map(|(_, q)| q.1).collect()
+    }
+
+    /// The other parts with their own speed.
+    fn other_parts(&self, i: usize) -> Vec<[f64; 2]> {
+        others(&self.parts.iter().map(|p| p.0).collect::<Vec<_>>(), i)
     }
 
     /// Let the preview sound like this.
@@ -144,8 +159,8 @@ enum Grip {
     End,
     CutEdge(usize, usize),
     CutAll(usize),
-    PartEdge(usize),
-    PartAll,
+    PartEdge(usize, usize),
+    PartAll(usize),
     QuietEdge(usize, usize),
     QuietAll(usize),
     /// on an empty bit of this sound's line: drag to silence a part, a click only goes there
@@ -159,6 +174,7 @@ enum Do {
     DropCut,
     NewQuiet,
     DropQuiet,
+    DropPart,
     Shape(Shape),
     Speed(f64),
     Whole,
@@ -183,7 +199,7 @@ enum Hit {
     Opt(usize),
     Slide(usize),
     Mute(usize),
-    Unquiet,
+    Bin,
     Line,
     Back,
     Undo,
@@ -210,6 +226,7 @@ pub(super) struct Edit {
     first: Plan,
     undo: Vec<Plan>,
     cut: usize,
+    fast: usize,         // the part with its own speed you're working on
     hush: Option<usize>, // the silent part you're working on
     roomy: bool,         // there's space for one more button next to the sliders
     shown_box: Option<usize>,
@@ -248,11 +265,19 @@ impl Edit {
                     g.extend([(Grip::CutEdge(self.cut, 0), c[0]), (Grip::CutEdge(self.cut, 1), c[1])]);
                 }
             }
-            Tool::Speed => g.extend(self.plan.part.iter().flat_map(|p| [(Grip::PartEdge(0), p[0]), (Grip::PartEdge(1), p[1])])),
+            Tool::Speed => {
+                if let Some((p, _)) = self.plan.parts.get(self.fast) {
+                    g.extend([(Grip::PartEdge(self.fast, 0), p[0]), (Grip::PartEdge(self.fast, 1), p[1])]);
+                }
+            }
             _ => {}
         }
         g.extend([(Grip::Start, self.plan.a), (Grip::End, self.plan.b)]);
         g
+    }
+    /// How fast what you're working on is: the chosen part, or the whole clip.
+    fn speed(&self) -> f64 {
+        self.plan.parts.get(self.fast).map_or(self.plan.speed, |p| p.1)
     }
     fn time_of(&self, g: Grip) -> f64 {
         let p = &self.plan;
@@ -261,8 +286,8 @@ impl Edit {
             Grip::End => p.b,
             Grip::CutEdge(i, e) => p.cuts[i][e],
             Grip::CutAll(i) => p.cuts[i][0],
-            Grip::PartEdge(e) => p.part.unwrap_or_default()[e],
-            Grip::PartAll => p.part.unwrap_or_default()[0],
+            Grip::PartEdge(i, e) => p.parts[i].0[e],
+            Grip::PartAll(i) => p.parts[i].0[0],
             Grip::QuietEdge(i, e) => p.quiet[i].1[e],
             Grip::QuietAll(i) => p.quiet[i].1[0],
             Grip::Draw(_) => self.hush.and_then(|i| p.quiet.get(i)).map_or(0.0, |q| q.1[0]),
@@ -276,33 +301,13 @@ impl Edit {
         match g {
             Grip::Start => p.a = t.min(p.b - 0.5).max(0.0),
             Grip::End => p.b = t.max(p.a + 0.5).min(self.dur),
-            Grip::CutEdge(i, 0) => p.cuts[i][0] = t.min(p.cuts[i][1] - least).max(0.0),
-            Grip::CutEdge(i, _) => p.cuts[i][1] = t.max(p.cuts[i][0] + least).min(self.dur),
-            Grip::CutAll(i) => {
-                let n = p.cuts[i][1] - p.cuts[i][0];
-                let x = t.min(self.dur - n).max(0.0);
-                p.cuts[i] = [x, x + n];
-            }
-            Grip::PartEdge(e) => {
-                if let Some(q) = &mut p.part {
-                    q[e] = if e == 0 { t.min(q[1] - least).max(0.0) } else { t.max(q[0] + least).min(self.dur) };
-                }
-            }
-            Grip::PartAll => {
-                if let Some(q) = &mut p.part {
-                    let n = q[1] - q[0];
-                    let x = t.min(self.dur - n).max(0.0);
-                    *q = [x, x + n];
-                }
-            }
-            Grip::QuietEdge(i, 0) => p.quiet[i].1[0] = t.min(p.quiet[i].1[1] - least).max(0.0),
-            Grip::QuietEdge(i, _) => p.quiet[i].1[1] = t.max(p.quiet[i].1[0] + least).min(self.dur),
-            Grip::QuietAll(i) => {
-                let q = &mut p.quiet[i].1;
-                let n = q[1] - q[0];
-                let x = t.min(self.dur - n).max(0.0);
-                *q = [x, x + n];
-            }
+            // (parts of the same kind never lie over each other)
+            Grip::CutEdge(i, e) => p.cuts[i] = pulled(p.cuts[i], e, t, least, &others(&p.cuts, i), self.dur),
+            Grip::CutAll(i) => p.cuts[i] = moved(p.cuts[i], t, &others(&p.cuts, i), self.dur),
+            Grip::PartEdge(i, e) => p.parts[i].0 = pulled(p.parts[i].0, e, t, least, &p.other_parts(i), self.dur),
+            Grip::PartAll(i) => p.parts[i].0 = moved(p.parts[i].0, t, &p.other_parts(i), self.dur),
+            Grip::QuietEdge(i, e) => p.quiet[i].1 = pulled(p.quiet[i].1, e, t, least, &p.other_quiet(i, p.quiet[i].0), self.dur),
+            Grip::QuietAll(i) => p.quiet[i].1 = moved(p.quiet[i].1, t, &p.other_quiet(i, p.quiet[i].0), self.dur),
             Grip::Draw(_) | Grip::Seek => {}
         }
         if p.len() < 0.3 {
@@ -339,9 +344,9 @@ impl Edit {
                 v
             }
             Tool::Speed => {
-                let mut v: Vec<Opt> = SPEEDS.iter().map(|s| pill(&format!("{s}x"), p.speed == *s, Do::Speed(*s))).collect();
-                v.extend([pill("Whole clip", p.part.is_none(), Do::Whole), pill("This part", p.part.is_some(), Do::ThisPart)]);
-                v.push(if media::too_slow_to_hear(p.speed) { Opt::Say("No sound at this speed".into(), String::new()) } else { Opt::Say("New length  ".into(), tstamp(p.len())) });
+                let mut v: Vec<Opt> = SPEEDS.iter().map(|s| pill(&format!("{s}x"), self.speed() == *s, Do::Speed(*s))).collect();
+                v.extend([pill("Whole clip", p.parts.is_empty(), Do::Whole), pill("This part", !p.parts.is_empty(), Do::ThisPart)]);
+                v.push(if media::too_slow_to_hear(self.speed()) { Opt::Say("No sound at this speed".into(), String::new()) } else { Opt::Say("New length  ".into(), tstamp(p.len())) });
                 v
             }
             Tool::Frame => vec![pill("Save this moment as a picture", false, Do::SaveFrame), pill("\u{E76B}", false, Do::Step(-1)), pill("\u{E76C}", false, Do::Step(1)), Opt::Say("One picture back or on".into(), String::new())],
@@ -475,6 +480,7 @@ impl Overlay {
             plan: left.unwrap_or_else(|| first.clone()),
             first,
             cut: 0,
+            fast: 0,
             hush: None,
             roomy: true,
             shown_box: None,
@@ -746,6 +752,7 @@ impl Overlay {
         let Some(e) = &mut self.edit else { return };
         e.label = None;
         e.cut = e.cut.min(e.plan.cuts.len().saturating_sub(1));
+        e.fast = e.fast.min(e.plan.parts.len().saturating_sub(1));
         e.shown_box = e.shown_box.filter(|i| *i < e.plan.boxes.len());
         e.hush = e.hush.filter(|i| *i < e.plan.quiet.len());
         if !e.cap.video {
@@ -846,16 +853,25 @@ impl Overlay {
                     None => ALL,
                 };
             }),
-            Do::Speed(s) => self.make_change(a, None, |e| e.plan.speed = s),
-            Do::Whole => self.make_change(a, None, |e| e.plan.part = None),
+            Do::Speed(s) => self.make_change(a, None, |e| match e.plan.parts.get_mut(e.fast) {
+                Some(p) => p.1 = s,
+                None => e.plan.speed = s,
+            }),
+            Do::Whole => self.make_change(a, None, |e| {
+                e.plan.speed = e.speed();
+                e.plan.parts.clear();
+            }),
             Do::ThisPart => self.make_change(a, None, |e| {
-                if e.plan.part.is_none() {
-                    let n = ((e.plan.b - e.plan.a) * 0.2).max(0.2);
-                    let x = pos.min(e.plan.b - n).max(e.plan.a);
-                    e.plan.part = Some([x, x + n]);
-                    if e.plan.speed == 1.0 {
-                        e.plan.speed = 0.5; // (choosing a part means you want it to look different)
-                    }
+                let taken: Vec<_> = e.plan.parts.iter().map(|p| p.0).collect();
+                let Some(p) = room(&taken, e.plan.a, e.plan.b, pos, e.dur) else { return };
+                // the first takes over the clip's speed. (Choosing a part means you want it to look different)
+                let speed = std::mem::replace(&mut e.plan.speed, 1.0);
+                e.plan.parts.push((p, if speed == 1.0 { 0.5 } else { speed }));
+                e.fast = e.plan.parts.len() - 1;
+            }),
+            Do::DropPart => self.make_change(a, None, |e| {
+                if e.fast < e.plan.parts.len() {
+                    e.plan.parts.remove(e.fast);
                 }
             }),
             Do::SaveFrame => self.save_frame(a),
@@ -1221,17 +1237,23 @@ impl Overlay {
                             e.hush = None;
                             let (from, to) = (off.min(t), off.max(t));
                             if (to - from) / e.dur * at_line.2 as f64 >= reach as f64 / 2.0 {
-                                let to = to.max(from + 0.1).min(e.dur);
-                                e.plan.quiet.push((one, [from.min(to - 0.1).max(0.0), to]));
-                                e.hush = Some(e.plan.quiet.len() - 1);
+                                // (only as far as the next silent part)
+                                let (lo, hi) = free_around(&e.plan.quiet()[one], [off, off], e.dur);
+                                let to = to.min(hi).max(from.max(lo) + 0.1).min(hi);
+                                let from = from.max(lo).min(to - 0.1).max(lo);
+                                if to - from > 0.09 {
+                                    e.plan.quiet.push((one, [from, to]));
+                                    e.hush = Some(e.plan.quiet.len() - 1);
+                                }
                             }
                             t
                         } else {
                             if let (Grip::QuietAll(i), true) = (g, e.split) {
                                 // (it can be moved to the other sound too)
                                 let up = (y - at_line.1) as f64 / at_line.3 as f64;
-                                if (up - 0.5).abs() > 0.12 {
-                                    e.plan.quiet[i].0 = usize::from(up > 0.5);
+                                let (one, [x, y]) = (usize::from(up > 0.5), e.plan.quiet[i].1);
+                                if (up - 0.5).abs() > 0.12 && gaps(&e.plan.other_quiet(i, one), 0.0, e.dur).iter().any(|g| g.1 - g.0 >= y - x) {
+                                    e.plan.quiet[i].0 = one;
                                 }
                             }
                             e.put(g, t - off);
@@ -1267,7 +1289,10 @@ impl Overlay {
                     Hit::Back => self.ask_leave(a),
                     Hit::Undo => self.edit_undo(a),
                     Hit::Save => self.ask_save(a),
-                    Hit::Unquiet => self.edit_do(a, Do::DropQuiet),
+                    Hit::Bin => {
+                        let d = if e.now() == Tool::Speed { Do::DropPart } else { Do::DropQuiet };
+                        self.edit_do(a, d);
+                    }
                     Hit::Mute(i) => self.make_change(a, None, |e| e.plan.mute[i] = !e.plan.mute[i]),
                     Hit::Slide(i) => {
                         e.drag = Some(Drag::Volume(i, e.plan.clone()));
@@ -1305,8 +1330,11 @@ impl Overlay {
                                 g = Some(Grip::CutAll(i));
                             }
                         }
-                        if g.is_none() && e.now() == Tool::Speed && e.plan.part.is_some_and(|p| (p[0]..p[1]).contains(&t)) {
-                            g = Some(Grip::PartAll);
+                        if g.is_none() && e.now() == Tool::Speed {
+                            if let Some(i) = e.plan.parts.iter().position(|p| (p.0[0]..p.0[1]).contains(&t)) {
+                                e.fast = i;
+                                g = Some(Grip::PartAll(i));
+                            }
                         }
                         if volume && g.is_none() {
                             let on = |i: &usize| e.plan.quiet[*i].0 == one && (e.plan.quiet[*i].1[0]..e.plan.quiet[*i].1[1]).contains(&t);
@@ -1424,6 +1452,7 @@ impl Overlay {
             VK_DELETE => match e.now() {
                 Tool::Cut => self.edit_do(a, Do::DropCut),
                 Tool::Volume if e.hush.is_some() => self.edit_do(a, Do::DropQuiet),
+                Tool::Speed if !e.plan.parts.is_empty() => self.edit_do(a, Do::DropPart),
                 Tool::Blur if e.shown_box.is_some() => self.edit_do(a, Do::DropBox),
                 _ => {}
             },
@@ -1448,6 +1477,9 @@ impl Overlay {
                         h.push(("<  >", "One picture"));
                     }
                     h.push(("Space", if e.paused { "Play" } else { "Pause" }));
+                    if e.now() == Tool::Speed && !e.plan.parts.is_empty() {
+                        h.push(("Del", "Remove part"));
+                    }
                     if e.now() == Tool::Volume && e.tracks > 0 {
                         h.push(if e.hush.is_some() { ("Del", "Unmute part") } else { ("Drag", "Mute a part") });
                     }
@@ -1592,14 +1624,16 @@ impl Overlay {
                 im.rect(b - lw / 2, y0 - lw, b + lw / 2, y1 + lw - 1, c);
             }
         }
-        if let Some(p) = e.plan.part.filter(|_| e.plan.speed != 1.0 || tool == Tool::Speed) {
+        for (i, (p, speed)) in e.plan.parts.iter().enumerate().filter(|p| p.1.1 != 1.0 || tool == Tool::Speed) {
             let (a, b) = (at(p[0]), at(p[1]));
-            im.rect(a, y0, b, y1 - 1, [255, 255, 255, 90]);
+            let chosen = i == e.fast || tool != Tool::Speed;
+            im.rect(a, y0, b, y1 - 1, [255, 255, 255, if chosen { 90 } else { 60 }]);
             if tool == Tool::Speed {
-                im.rect(a - lw / 2, y0 - lw, a + lw / 2, y1 + lw - 1, WHITE);
-                im.rect(b - lw / 2, y0 - lw, b + lw / 2, y1 + lw - 1, WHITE);
+                let c = if chosen { WHITE } else { [255, 255, 255, 120] };
+                im.rect(a - lw / 2, y0 - lw, a + lw / 2, y1 + lw - 1, c);
+                im.rect(b - lw / 2, y0 - lw, b + lw / 2, y1 + lw - 1, c);
             }
-            let (f, text) = (font(Semibold, 15.0 * s), format!("{}x", e.plan.speed));
+            let (f, text) = (font(Semibold, 15.0 * s), format!("{speed}x"));
             if f.len(&text) < (b - a) as f32 {
                 let (mx, my) = ((a + b) as f32 / 2.0, (y0 + h / 2) as f32);
                 f.centered(im, mx + s, my + s, &text, [0, 0, 0, 160]);
@@ -1624,9 +1658,9 @@ impl Overlay {
         // the times, underneath: this tool's first, and none on top of another
         let f = font(Semibold, 14.0 * s);
         let mut taken: Vec<(f32, f32)> = vec![];
-        let label = if lanes { self.draw_quiet_label(im, e) } else { None };
+        let label = self.draw_part_label(im, e);
         taken.extend(label.map(|l| (l.0 as f32, l.1 as f32)));
-        for (g, t) in e.grips() {
+        for (g, t) in e.grips().into_iter().filter(|g| !matches!(g.0, Grip::PartEdge(..))) {
             let text = clock(t);
             let (n, x) = (f.len(&text), at(t) as f32);
             if taken.iter().all(|k| x + n / 2.0 + 8.0 * s < k.0 || x - n / 2.0 - 8.0 * s > k.1) {
@@ -1636,7 +1670,7 @@ impl Overlay {
             }
         }
         let (ex, ey) = (self.px(14.0), self.px(12.0));
-        e.hits.extend(label.map(|l| (Hit::Unquiet, l.2)));
+        e.hits.extend(label.map(|l| (Hit::Bin, l.2)));
         e.hits.push((Hit::Line, (x0 - ex, y0 - ey, x0 + w + ex, y1 + ey)));
     }
 
@@ -1680,13 +1714,20 @@ impl Overlay {
         }
     }
 
-    /// Under the chosen part: what it silences, from when to when, and a bin to take it away. Returns where it starts and ends, and the bin.
-    fn draw_quiet_label(&self, im: &mut Image, e: &Edit) -> Option<(i32, i32, Box4)> {
+    /// Under the chosen part: its speed or what it silences, from when to when, and a bin to take it away. Returns
+    /// where it starts and ends, and the bin.
+    fn draw_part_label(&self, im: &mut Image, e: &Edit) -> Option<(i32, i32, Box4)> {
         let s = self.s;
-        let (one, q) = *e.plan.quiet.get(e.hush?)?;
+        let (name, q) = match e.now() {
+            Tool::Volume if e.tracks > 0 => {
+                let (one, q) = *e.plan.quiet.get(e.hush?)?;
+                (if !e.split { "Sound muted" } else { ["PC sound muted", "Voice muted"][one] }.to_string(), q)
+            }
+            Tool::Speed => e.plan.parts.get(e.fast).map(|p| (format!("Speed {}x", p.1), p.0))?,
+            _ => return None,
+        };
         let (x0, y0, lw, lh) = self.line();
         let f = font(Semibold, 14.0 * s);
-        let name = if !e.split { "Sound muted" } else { ["PC sound muted", "Voice muted"][one] };
         let text = format!("{name}   {} – {}", tstamp(q[0]), tstamp(q[1]));
         let (h, d) = (self.px(32.0), self.px(24.0));
         let w = f.len(&text) as i32 + self.px(16.0 + 10.0 + 4.0) + d;
@@ -1696,7 +1737,7 @@ impl Overlay {
         im.paste(&rrect(w, h, h as f32 / 2.0, [c[0], c[1], c[2], 255], Some(fg(70)), line_w(s, 1.5)), x, cy - h / 2);
         f.draw(im, (x + self.px(16.0)) as f32, cy as f32, &text, fg(240), A::Lm);
         let bx = x + w - self.px(4.0) - d / 2;
-        paste_mid(im, &disc(d, fg(if e.hover == Some(Hit::Unquiet) { 85 } else { 35 })), bx, cy);
+        paste_mid(im, &disc(d, fg(if e.hover == Some(Hit::Bin) { 85 } else { 35 })), bx, cy);
         font(Icons, 12.0 * s).centered(im, bx as f32, cy as f32, icon::DELETE, fg(245));
         let r = self.px(18.0);
         Some((x, x + w, (bx - r, cy - h / 2, bx + r, cy + h / 2)))
@@ -1870,24 +1911,58 @@ impl Overlay {
         serde_json::json!({
             "tool": format!("{:?}", e.now()), "paused": e.paused, "undo": e.undo.len(), "changed": e.changed(), "focus": e.focus, "frame": e.frame,
             "hits": e.hits.iter().map(|h| (format!("{:?}", h.0), h.1)).collect::<HashMap<_, _>>(), "opts": e.opts.iter().map(|o| format!("{o:?}")).collect::<Vec<_>>(),
-            "segs": p.segs(), "len": p.len(), "a": p.a, "b": p.b, "cuts": p.cuts, "gains": p.gains(), "quiet": p.quiet, "hush": e.hush, "crop": p.crop, "crop_px": p.crop_px(e.size, e.cap.video), "speed": p.speed, "part": p.part,
+            "segs": p.segs(), "len": p.len(), "a": p.a, "b": p.b, "cuts": p.cuts, "gains": p.gains(), "quiet": p.quiet, "hush": e.hush, "crop": p.crop, "crop_px": p.crop_px(e.size, e.cap.video), "speed": e.speed(), "part": p.parts.get(e.fast).map(|p| p.0), "parts": p.parts,
             "boxes": p.boxes, "line": self.line(), "strip": e.strip.is_some(), "waves_done": e.waves_done, "wave_bars": e.waves.as_ref().map(|w| w[0].len()), "waves": e.waves.as_ref().map(|w| w.iter().map(|w| w.iter().cloned().fold(0f32, f32::max)).collect::<Vec<_>>()),
             "picture": self.picture_box().zip(self.card.as_ref()).map(|(b, c)| (b.0 + c.vx as f64, b.1 + c.vy as f64, b.2, b.3)), "split": e.split, "ready": e.fit.is_some(), "dur": e.dur, "fps": e.fps,
         })
     }
 }
 
-/// A small new piece where the video is now (or in the biggest free space), to drag to size.
-fn room(taken: &[[f64; 2]], a: f64, b: f64, pos: f64, dur: f64) -> Option<[f64; 2]> {
-    let n = (dur * 0.1).clamp(0.3, 10.0);
+/// The free space between these parts, from `a` to `b`.
+fn gaps(taken: &[[f64; 2]], a: f64, b: f64) -> Vec<(f64, f64)> {
     let mut taken = taken.to_vec();
     taken.sort_by(|a, b| a[0].total_cmp(&b[0]));
     let (mut free, mut t) = (vec![], a);
     for [x, y] in taken {
-        free.push((t, x));
+        free.push((t, x.min(b)));
         t = t.max(y);
     }
     free.push((t, b));
+    free.retain(|f| f.1 >= f.0);
+    free
+}
+
+/// All but this one.
+fn others(all: &[[f64; 2]], i: usize) -> Vec<[f64; 2]> {
+    all.iter().enumerate().filter(|a| a.0 != i).map(|a| *a.1).collect()
+}
+
+/// How far a part can grow before it touches its neighbours.
+fn free_around(others: &[[f64; 2]], [a, b]: [f64; 2], dur: f64) -> (f64, f64) {
+    let mid = (a + b) / 2.0;
+    let lo = others.iter().filter(|o| o[0] + o[1] < 2.0 * mid).map(|o| o[1]).fold(0.0, f64::max);
+    let hi = others.iter().filter(|o| o[0] + o[1] >= 2.0 * mid).map(|o| o[0]).fold(dur, f64::min);
+    (lo, hi)
+}
+
+/// A part with one edge pulled to `t`, as far as its neighbours let it.
+fn pulled(p: [f64; 2], edge: usize, t: f64, least: f64, others: &[[f64; 2]], dur: f64) -> [f64; 2] {
+    let (lo, hi) = free_around(others, p, dur);
+    if edge == 0 { [t.min(p[1] - least).max(lo), p[1]] } else { [p[0], t.max(p[0] + least).min(hi)] }
+}
+
+/// A part moved to begin at `t`, or as close to it as there's space (also past a neighbour).
+fn moved(p: [f64; 2], t: f64, others: &[[f64; 2]], dur: f64) -> [f64; 2] {
+    let n = p[1] - p[0];
+    let fits = gaps(others, 0.0, dur).into_iter().filter(|g| g.1 - g.0 >= n - 1e-9).map(|g| t.min(g.1 - n).max(g.0));
+    let x = fits.min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs())).unwrap_or(p[0]);
+    [x, x + n]
+}
+
+/// A small new piece where the video is now (or in the biggest free space), to drag to size.
+fn room(taken: &[[f64; 2]], a: f64, b: f64, pos: f64, dur: f64) -> Option<[f64; 2]> {
+    let n = (dur * 0.1).clamp(0.3, 10.0);
+    let free = gaps(&taken, a, b);
     let size = |f: &(f64, f64)| f.1 - f.0;
     let f = free.iter().find(|f| f.0 <= pos && pos < f.1 && size(f) > n * 1.5).or_else(|| free.iter().max_by(|a, b| size(a).total_cmp(&size(b)))).copied()?;
     let n = n.min(size(&f) * 0.4);
@@ -1954,13 +2029,40 @@ mod tests {
         p.cuts = vec![[1.0, 4.0], [3.5, 5.0], [23.0, 29.0]]; // over the ends, and over each other
         assert_eq!(lens(&p), [(5.0, 23.0, 1.0)]);
         p.cuts = vec![[10.0, 12.0]];
-        (p.speed, p.part) = (0.5, Some([9.0, 13.0])); // slow around a cut
+        p.parts = vec![([9.0, 13.0], 0.5)]; // slow around a cut
         assert_eq!(lens(&p), [(3.0, 9.0, 1.0), (9.0, 10.0, 0.5), (12.0, 13.0, 0.5), (13.0, 24.0, 1.0)]);
         assert!((p.len() - (6.0 + 2.0 + 2.0 + 11.0)).abs() < 1e-9);
         assert!((p.at(13.0) - 10.0).abs() < 1e-9);
-        p.part = None;
+        p.parts = vec![([20.0, 22.0], 4.0), ([9.0, 13.0], 0.5), ([15.0, 16.0], 1.0), ([22.0, 23.0], 2.0)]; // several, in any order
+        assert_eq!(lens(&p), [(3.0, 9.0, 1.0), (9.0, 10.0, 0.5), (12.0, 13.0, 0.5), (13.0, 20.0, 1.0), (20.0, 22.0, 4.0), (22.0, 23.0, 2.0), (23.0, 24.0, 1.0)]);
+        p.parts.clear();
         p.speed = 4.0;
         assert!((p.len() - 19.0 / 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn parts_never_lie_over_each_other() {
+        let o = [[4.0, 6.0], [10.0, 12.0]];
+        assert_eq!(pulled([7.0, 9.0], 1, 11.0, 0.1, &o, 20.0), [7.0, 10.0]);
+        assert_eq!(pulled([7.0, 9.0], 0, 1.0, 0.1, &o, 20.0), [6.0, 9.0]);
+        assert_eq!(pulled([7.0, 9.0], 0, 9.5, 0.1, &o, 20.0), [8.9, 9.0]);
+        assert_eq!(moved([7.0, 9.0], 8.5, &o, 20.0), [8.0, 10.0]); // up against its neighbour
+        assert_eq!(moved([7.0, 9.0], 11.5, &o, 20.0), [12.0, 14.0]); // and past it
+        assert_eq!(moved([7.0, 9.0], 19.5, &o, 20.0), [18.0, 20.0]);
+        assert_eq!(moved([13.0, 18.0], 5.0, &o, 20.0), [12.0, 17.0]); // too long for the space between them
+        // whatever you do, in any order
+        let mut n = 7u64;
+        let mut any = |m: f64| { n = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (n >> 33) as f64 / (1u64 << 31) as f64 * m };
+        let mut all = vec![[1.0, 2.0], [3.0, 5.0], [5.0, 9.0], [15.0, 15.5]];
+        for _ in 0..20_000 {
+            let (i, k, t) = (any(4.0) as usize, any(3.0) as usize, any(24.0) - 2.0);
+            let rest = others(&all, i);
+            all[i] = if k == 2 { moved(all[i], t, &rest, 20.0) } else { pulled(all[i], k, t, 0.1, &rest, 20.0) };
+            let mut s = all.clone();
+            s.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            assert!(s.windows(2).all(|w| w[0][1] <= w[1][0] + 1e-9) && s[0][0] >= 0.0 && s[3][1] <= 20.0 + 1e-9, "{s:?}");
+            assert!(s.iter().all(|p| p[1] - p[0] > 0.099), "{s:?}");
+        }
     }
 
     #[test]

@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Recent captures and their thumbnails, the preview player, trimming, and the Recycle Bin. Nothing here draws.
 use crate::audio::{Frame, Speaker, RATE};
 use crate::config::*;
@@ -349,7 +350,7 @@ pub fn save_edit(ff: &Path, src: &Path, job: &Job, out: &Path, enc: &str, q: i64
     let plain = ["-threads", "4"]; // (every piece has its own reader: without a limit, gigabytes of memory at 4K)
     // (an HDR clip: the card also makes the colors normal, fifteen times less work)
     let hdr = ["-init_hw_device", "vulkan", "-hwaccel", "d3d11va", "-threads", "4"];
-    let known = enc.split('_').next().unwrap_or("");
+    let known = if enc == "native" { "nvenc" } else { enc.split('_').next().unwrap_or("") };
     let encs: Vec<&str> = match known {
         _ if job.same_picture => vec!["copy"],
         "" => vec!["nvenc", "amf", "qsv", "cpu"],
@@ -1057,6 +1058,10 @@ const CARD: u8 = 1;
 /// The processor can't keep up or doesn't know this video: whatever graphics card there is helps.
 const HELP: u8 = 2;
 
+/// Starting up on the graphics card takes a decoder about 200 MB that it never looks at again: after this long
+/// that goes back to Windows.
+const SETTLED: Duration = Duration::from_millis(500);
+
 /// The decoders for one spot in the clip, started before it's clicked.
 struct Ahead {
     t: f64,
@@ -1209,7 +1214,11 @@ impl Shared {
                 let r = if no { None } else { s.begin(t, seg.b.map(|b| b - t), sound, seg.speed, n) };
                 let _ = if sound { h.sound.set(r) } else { h.video.set(r) };
                 if h.dead.load(SeqCst) {
-                    h.cancel();
+                    return h.cancel();
+                }
+                if let (false, true, Some(Some(v))) = (sound, s.how.load(SeqCst) != SOFT, h.video.get()) {
+                    std::thread::sleep(SETTLED); // (it's waiting for its turn by now)
+                    v.proc.trim_memory();
                 }
             });
         }
@@ -1274,6 +1283,13 @@ impl Shared {
                 coming.0 = Some(self.get_ahead(next.a, next));
             }
             let (mut start, mut n, mut behind) = (Instant::now(), 0u64, false);
+            let (since, mut big) = (Instant::now(), how != SOFT);
+            let mut settle = || {
+                if big && since.elapsed() > SETTLED {
+                    big = false;
+                    proc.trim_memory();
+                }
+            };
             while self.live(gen) {
                 let buf: Pixels = match first.take() {
                     Some(mut data) => {
@@ -1327,6 +1343,7 @@ impl Shared {
                 if self.paused.load(SeqCst) {
                     let from = Instant::now();
                     while self.paused.load(SeqCst) && self.live(gen) {
+                        settle();
                         std::thread::sleep(Duration::from_millis(10));
                     }
                     start += from.elapsed();
@@ -1342,6 +1359,7 @@ impl Shared {
                 }
                 pool.push(buf);
                 n += 1;
+                settle();
                 if hold {
                     hold = false; // show this one picture, then wait paused
                     self.paused.store(true, SeqCst);

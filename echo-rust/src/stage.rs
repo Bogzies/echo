@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Pictures that Windows itself moves, stretches and fades: it gets each picture once, and after that only where it
 //! goes. (Stretching a big picture here and handing it over at every step cost far more.)
 use crate::win::{Layer, Win};

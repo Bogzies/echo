@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! The rolling buffer: ffmpeg records the screen and sound as short pieces, and saving joins them.
 use crate::config::*;
 use crate::win::{self, *};
@@ -58,6 +59,11 @@ pub fn recording_size(cfg: &Cfg) -> ((i32, i32), (i32, i32)) {
     (((sw as f64 * want as f64 / sh as f64 / 2.0).round_ties_even() as i32 * 2, want), (sw, sh))
 }
 
+/// Is this height less than half the screen's?
+fn far(full: (i32, i32), h: i32) -> bool {
+    h * 2 < full.1
+}
+
 /// Record your voice and the PC's sound each on their own too, next to the normal mix?
 fn split_voice(cfg: &Cfg) -> bool {
     cfg.b("separate_voice") && cfg.b("record_audio") && cfg.b("record_mic")
@@ -104,6 +110,8 @@ fn fallback(enc: &str) -> Option<&'static str> {
     match enc {
         "amf_direct" => Some("amf"),
         "qsv_direct" => Some("qsv"),
+        "native" => Some("nvenc_card"),
+        "nvenc_card" => Some("nvenc_cuda"),
         "nvenc_cuda" => Some("nvenc"),
         _ => None,
     }
@@ -211,7 +219,15 @@ impl Recorder {
         );
         let screen = screen_or_main(c.i("monitor"));
         let grab = if new_grab {
-            format!("gfxcapture=hmonitor={}:max_framerate=1000:capture_cursor=1,{pick}", screen.map(|s| s.handle).unwrap_or(0))
+            // NVIDIA, smaller resolution: shrunk while it's captured, so the pictures never leave the graphics card
+            // ("nvenc_card"). To less than half that looks jagged: then only to half, and "nvenc_cuda" does the rest.
+            let size = match enc {
+                "nvenc_card" => Some((w, h)),
+                "nvenc_cuda" if far(full, h) => Some((full.0 / 4 * 2, full.1 / 4 * 2)),
+                _ => None,
+            };
+            let size = size.map(|(w, h)| format!(":width={w}:height={h}:resize_mode=scale:scale_mode=bicubic")).unwrap_or_default();
+            format!("gfxcapture=hmonitor={}:max_framerate=1000:capture_cursor=1{size},{pick}", screen.map(|s| s.handle).unwrap_or(0))
         } else {
             format!("ddagrab=output_idx={}:framerate=480:dup_frames=0:draw_mouse=1,{pick}", c.i("monitor"))
         };
@@ -228,6 +244,7 @@ impl Recorder {
         let v = match enc {
             // NVIDIA, smaller resolution: shrunk on the graphics card
             "nvenc_cuda" => [sv!["-vf", format!("hwdownload,format=bgra,hwupload_cuda,scale_cuda=w={w}:h={h}")], nvenc].concat(),
+            "nvenc_card" => nvenc,
             "nvenc" => [if shrink { download } else { vec![] }, tags, nvenc].concat(),
             // AMD at full size: the captured pictures go straight to the encoder
             "amf_direct" => [hd, amf].concat(),
@@ -256,26 +273,38 @@ impl Recorder {
     fn pick_encoder(&self) -> Result<(String, bool), String> {
         let wanted = self.cfg.s("encoder");
         let mut order: Vec<&str> = match wanted {
-            "auto" => vec!["nvenc_cuda", "nvenc", "amf_direct", "amf", "qsv_direct", "qsv", "cpu", "gdi"],
-            "nvenc" => vec!["nvenc_cuda", "nvenc"],
+            "auto" => vec!["nvenc_card", "nvenc_cuda", "nvenc", "amf_direct", "amf", "qsv_direct", "qsv", "cpu", "gdi"],
+            "nvenc" => vec!["nvenc_card", "nvenc_cuda", "nvenc"],
+            "native" => vec!["native", "nvenc_card", "nvenc_cuda", "nvenc"],
             w => std::iter::once(w).chain(fallback(w)).collect(),
         };
         let (size, full) = recording_size(&self.cfg);
-        order.retain(|e| *e != if size != full { "amf_direct" } else { "nvenc_cuda" });
+        order.retain(|e| if size != full { *e != "amf_direct" } else { !["nvenc_cuda", "nvenc_card"].contains(e) });
+        if far(full, size.1) {
+            order.retain(|e| !["native", "nvenc_card"].contains(e)); // (shrinks jagged)
+        }
+        if !win11() {
+            order.retain(|e| !["native", "nvenc_card"].contains(e)); // (older Windows draws a yellow border around what's captured this way)
+        }
         let nudge = self.nudger();
         nudge.on.store(true, SeqCst); // (the test needs pictures even if the screen is still)
         for enc in order {
             // the newer capture gets a second try: ffmpeg's can crash when another program starts capturing too
-            let tries: &[bool] = if win11() && enc != "gdi" { &[true, true, false] } else { &[false] };
+            let tries: &[bool] = if ["native", "nvenc_card"].contains(&enc) { &[true, true] } else if win11() && enc != "gdi" { &[true, true, false] } else { &[false] };
             for (n, new) in tries.iter().enumerate() {
                 if n == 1 && self.wait_stop(1.0) || self.stop.load(SeqCst) {
                     return Err("stopped".into());
                 }
-                let (src, v) = self.video_args(enc, *new);
-                let (src, map, v) = as_graph(src, v, None);
-                let a = [sv!["-hide_banner", "-loglevel", "error"], src, sv!["-map", map, "-frames:v", "5"], v, sv!["-f", "null", "-"]].concat();
                 let how = if *new { "new" } else { "old" };
-                match win::run(&self.ff, &a, None, 20.0) {
+                let r = if enc == "native" {
+                    std::env::current_exe().map_err(|e| why(&e)).and_then(|me| win::run(&me, &[self.own_args(), sv!["test=1"]].concat(), None, 20.0))
+                } else {
+                    let (src, v) = self.video_args(enc, *new);
+                    let (src, map, v) = as_graph(src, v, None);
+                    let a = [sv!["-hide_banner", "-loglevel", "error"], src, sv!["-map", map, "-frames:v", "5"], v, sv!["-f", "null", "-"]].concat();
+                    win::run(&self.ff, &a, None, 20.0)
+                };
+                match r {
                     Ok(r) if r.ok => {
                         info!("using encoder {enc}, {how} screen capture");
                         return Ok((enc.into(), *new));
@@ -286,6 +315,14 @@ impl Recorder {
             }
         }
         Err("No working screen capture / video encoder found.".into())
+    }
+
+    /// What Echo's own recorder needs to know.
+    fn own_args(&self) -> Vec<String> {
+        let c = &self.cfg;
+        let (w, h) = recording_size(c).0;
+        let screen = screen_or_main(c.i("monitor")).map(|s| s.handle).unwrap_or(0);
+        sv!["--capture", format!("screen={screen}"), format!("w={}", w / 2 * 2), format!("h={}", h / 2 * 2), format!("fps={}", c.i("fps")), format!("quality={}", c.i("quality")), format!("max={}", bitrate_cap(c))]
     }
 
     fn nudger(&self) -> Nudger {
@@ -322,7 +359,8 @@ impl Recorder {
             fails = if began.elapsed().as_secs() < 15 && !self.expected_stop.load(SeqCst) { fails + 1 } else { 0 };
             if fails >= 3 {
                 let mut st = self.st.lock().unwrap();
-                if st.new_grab {
+                // (Echo's own recorder, and shrinking while capturing, only exist with the newer capture)
+                if st.new_grab && !["native", "nvenc_card"].contains(&st.encoder.as_str()) {
                     warn!("the newer screen capture keeps stopping, using the older one");
                     st.new_grab = false;
                     fails = 0;
@@ -353,7 +391,8 @@ impl Recorder {
             let st = self.st.lock().unwrap();
             (st.encoder.clone(), st.new_grab)
         };
-        let (src, v) = self.video_args(&enc, new);
+        let own = enc == "native";
+        let (src, v) = if own { (self.own_args(), vec![]) } else { self.video_args(&enc, new) };
         let sound = self.cfg.b("record_audio") || self.cfg.b("record_mic");
         let split = split_voice(&self.cfg);
         // After a restart, earlier pieces recorded the same way are kept and joined on save. Ones that can't be
@@ -378,8 +417,9 @@ impl Recorder {
         }
         let epoch = (now() * 1000.0).round() / 1000.0;
         let begin = Instant::now().checked_sub(Duration::from_secs_f64(SOUND_LATE)).unwrap_or_else(Instant::now);
+        let plain = src.clone();
         let (src, map, v) = as_graph(src, v, Some(epoch));
-        let clocked = map == "[v]";
+        let clocked = own || map == "[v]";
         let mut a = sv!["-hide_banner", "-loglevel", "error"];
         if clocked {
             a = [sv!["-progress", "pipe:1", "-stats_period", "0.25"], a, sv!["-copyts"]].concat();
@@ -404,9 +444,13 @@ impl Recorder {
         // Every picture goes to disk straight away (on a still screen ffmpeg held the last seconds back), and the
         // pieces are numbered, not named by the clock: after a hiccup several can come within one second.
         a.extend(sv!["-f", "segment", "-segment_time", SEG, "-segment_format", "mpegts", "-segment_format_options", "flush_packets=1:pes_payload_size=0", "-segment_list", d.join(LIST).display(), "-segment_list_type", "csv", d.join("seg_%06d.ts").display()]);
+        let channels = if !sound { 0 } else if split { 6 } else { 2 };
+        if own {
+            a = [plain, sv![format!("epoch={epoch:.3}"), format!("sound={channels}"), format!("dir={}", d.display())]].concat();
+        }
         info!("starting capture: {}", a.join(" "));
         let log = std::fs::OpenOptions::new().create(true).append(true).open(data().join("ffmpeg.log")).map_err(|e| why(&e))?;
-        let mut cmd = Command::new(&self.ff);
+        let mut cmd = Command::new(if own { std::env::current_exe().map_err(|e| why(&e))? } else { self.ff.clone() });
         cmd.args(&a).stderr(log);
         cmd.stdin(if sound { Stdio::piped() } else { Stdio::null() });
         cmd.stdout(if clocked { Stdio::piped() } else { Stdio::null() });
@@ -435,7 +479,11 @@ impl Recorder {
                 audio::mix(pipe, m, || me.stop.load(SeqCst) || !p.alive());
             });
         }
-        proc.wait(u32::MAX);
+        // starting takes a lot of memory that recording never uses again (200 MB of 220): return it once
+        if proc.wait(8000).is_none() {
+            proc.trim_memory();
+            proc.wait(u32::MAX);
+        }
         self.set_status("restarting");
         Ok(())
     }

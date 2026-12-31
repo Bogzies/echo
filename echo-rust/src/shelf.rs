@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! "See all": the menu grows and shows all your captures in a row. (Part of the menu, overlay.rs.)
 //! Only still pictures, and only of what's in view: the row has its own window, copied together from ready-made
 //! cards, so moving through it costs next to nothing.

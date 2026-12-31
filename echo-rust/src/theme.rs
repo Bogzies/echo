@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Menu styles, and the ready-made pieces (discs, glows, shadows) drawn in them.
 use crate::img::*;
 use std::cell::{Cell, RefCell};

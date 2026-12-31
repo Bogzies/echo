@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Puts the icon, the version details and the manifest into the exe.
 use std::{env, fs, path::PathBuf};
 

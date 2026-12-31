@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Reading the web (WinHTTP), and finding and downloading a newer Echo.
 use crate::config::*;
 use crate::win::re;

@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Echo's sound: everything you hear plus your microphone, mixed into one steady stream for ffmpeg,
 //! paced by the clock so it stays in sync with the picture. Also the preview's speakers.
 use crate::{error, info, warn};
@@ -15,6 +16,7 @@ const CHUNK: usize = 960; // 20 ms per mixer step
 const CUSHION: usize = RATE * 5 / 100; // buffering, so small device hiccups never click
 const FRAME: usize = 8; // bytes of one frame on its way to ffmpeg (two floats)
 const LAG: f64 = 0.05; // how old sound is when it's mixed (taken back out of the clip)
+const LINE: usize = 500; // mixer steps that can wait for ffmpeg (10 s)
 const FADE: usize = 120; // 2.5 ms to blend over where sound starts, stops or skips
 
 pub type Frame = [f32; 2];
@@ -423,7 +425,7 @@ fn everything_except(pid: u32, back: Option<f32>) -> Res<Capture> {
     }
 }
 
-struct OnTime(Option<windows::Win32::Foundation::HANDLE>);
+pub struct OnTime(Option<windows::Win32::Foundation::HANDLE>);
 impl Drop for OnTime {
     fn drop(&mut self) {
         if let Some(h) = self.0.take() {
@@ -435,7 +437,7 @@ impl Drop for OnTime {
 
 /// Let Windows run this thread on time even while a game uses the whole processor, for as long as this is kept.
 #[must_use]
-fn audio_priority() -> OnTime {
+pub fn audio_priority() -> OnTime {
     use windows::Win32::System::Threading::*;
     unsafe {
         let mut task = 0;
@@ -707,13 +709,12 @@ pub struct Mix {
 }
 
 /// Feed ffmpeg until `gone()` says so or it stops reading.
-pub fn mix(mut out: impl Write, m: Mix, gone: impl Fn() -> bool) {
+pub fn mix(mut out: impl Write + Send + 'static, m: Mix, gone: impl Fn() -> bool) {
     // This write returns once ffmpeg reads sound; the sources open after that, so their start-up can't shift it.
     let frame = if m.split { 3 * FRAME } else { FRAME };
     if out.write_all(&vec![0; 1024 * frame]).is_err() {
         return;
     }
-    let _on_time = audio_priority();
     let stop = Arc::new(AtomicBool::new(false));
     let (game, mic) = (Shared::default(), Shared::default());
     if m.game {
@@ -722,12 +723,28 @@ pub fn mix(mut out: impl Write, m: Mix, gone: impl Fn() -> bool) {
     if let Some(name) = &m.mic {
         hear_mic(mic.clone(), stop.clone(), name.clone());
     }
+    mix_from(&game, &mic, out, &m, gone);
+    stop.store(true, SeqCst);
+}
+
+fn mix_from(game: &Mutex<Ring>, mic: &Mutex<Ring>, mut out: impl Write + Send + 'static, m: &Mix, gone: impl Fn() -> bool) {
+    let frame = if m.split { 3 * FRAME } else { FRAME };
+    // ffmpeg doesn't read while its sound is ahead of its picture. The sound waits in line here, so the devices are
+    // still emptied on time: when the mixer waited itself, their short buffers ran over and both sounds had holes.
+    let (line, waiting) = std::sync::mpsc::sync_channel::<Vec<u8>>(LINE);
+    std::thread::spawn(move || {
+        for raw in waiting {
+            if out.write_all(&raw).is_err() {
+                return;
+            }
+        }
+    });
+    let _on_time = audio_priority();
     let mut gain = mic_gain();
     let t0 = m.start.unwrap_or_else(Instant::now);
     let mut made = if m.start.is_some() { 1024 } else { 0 };
     let (mut limit, mut a, mut b) = (Limiter::new(), [[0f32; 2]; CHUNK], [[0f32; 2]; CHUNK]);
     let (mut alone, mut limits) = ([[0f32; 2]; CHUNK], [Limiter::new(), Limiter::new()]);
-    let mut raw = Vec::with_capacity(CHUNK * frame);
     let behind = CUSHION as f64 / RATE as f64 + LAG;
     'run: while !gone() {
         let due = ((t0.elapsed().as_secs_f64() - behind) * RATE as f64).max(0.0) as usize;
@@ -748,7 +765,7 @@ pub fn mix(mut out: impl Write, m: Mix, gone: impl Fn() -> bool) {
                 }
             }
             limit.run(&mut a);
-            raw.clear();
+            let mut raw = Vec::with_capacity(CHUNK * frame);
             if m.split {
                 limits[0].run(&mut alone);
                 limits[1].run(&mut b);
@@ -762,7 +779,7 @@ pub fn mix(mut out: impl Write, m: Mix, gone: impl Fn() -> bool) {
                     raw.extend_from_slice(&v.to_le_bytes());
                 }
             }
-            if out.write_all(&raw).is_err() {
+            if line.send(raw).is_err() {
                 break 'run;
             }
             made += CHUNK;
@@ -770,7 +787,6 @@ pub fn mix(mut out: impl Write, m: Mix, gone: impl Fn() -> bool) {
         let next = behind + (made + CHUNK) as f64 / RATE as f64 - t0.elapsed().as_secs_f64();
         std::thread::sleep(Duration::from_secs_f64(next.clamp(0.002, 0.02)));
     }
-    stop.store(true, SeqCst);
 }
 
 // -- speakers for the preview ---------------------------------------------------------
@@ -1004,5 +1020,57 @@ mod tests {
             }
         }
         assert_eq!(bad, 0);
+    }
+}
+
+#[cfg(test)]
+mod late_picture {
+    use super::*;
+    /// The real mixer and the real ffmpeg, with a tone as both sounds and a picture that comes `L` ms late.
+    #[test]
+    #[ignore]
+    fn sound_stays_whole() {
+        let ff = std::env::var("FF").unwrap();
+        for late in [0.0, 0.15, 0.3, 0.6, 1.5] {
+            let d = std::env::temp_dir().join(format!("echo-late-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            let ep = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+            let begin = Instant::now() - Duration::from_millis(160);
+            let g = format!("testsrc=s=320x180:r=60:d=17,realtime,setpts=(RTCTIME/1000000-{ep:.3}-{late})/TB,fps=60,format=yuv420p[v]");
+            let mut p = std::process::Command::new(&ff).current_dir(&d).args(["-v", "error", "-copyts", "-filter_complex", &g, "-thread_queue_size", "4096", "-f", "f32le", "-ar", "48000", "-ac", "6", "-i", "pipe:0",
+                "-filter_complex", "[0:a]aresample=async=1000,asplit=3[s0][s1][s2];[s0]pan=stereo|c0=c0|c1=c1[a0];[s1]pan=stereo|c0=c2|c1=c3[a1];[s2]pan=stereo|c0=c4|c1=c5[a2]",
+                "-map", "[v]", "-map", "[a0]", "-map", "[a1]", "-map", "[a2]", "-c:a", "aac", "-b:a", "320k", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-g", "60", "-f", "mpegts", "o.ts"])
+                .stdin(std::process::Stdio::piped()).spawn().unwrap();
+            let (game, mic) = (Shared::default(), Shared::default());
+            let end = Instant::now() + Duration::from_secs(14);
+            for (r, hz) in [(game.clone(), 440.0f64), (mic.clone(), 300.0)] {
+                std::thread::spawn(move || {
+                    let _on = audio_priority();
+                    let (t0, mut n) = (Instant::now(), 0usize);
+                    while Instant::now() < end + Duration::from_secs(1) {
+                        std::thread::sleep(Duration::from_millis(18));
+                        let due = (t0.elapsed().as_secs_f64() * 100.0) as usize * 480;
+                        let a: Vec<Frame> = (n..due).map(|i| [0.3 * (i as f64 * hz * std::f64::consts::TAU / 48000.0).sin() as f32; 2]).collect();
+                        n = due;
+                        r.lock().unwrap().push(&a);
+                    }
+                });
+            }
+            let mut pipe = p.stdin.take().unwrap();
+            pipe.write_all(&vec![0; 1024 * 3 * FRAME]).unwrap();
+            mix_from(&game, &mic, pipe, &Mix { game: true, mic: Some(String::new()), split: true, start: Some(begin) }, || Instant::now() > end);
+            std::thread::sleep(Duration::from_secs(3));
+            let _ = p.kill();
+            let _ = p.wait();
+            for (i, what) in [(1, "PC sound"), (2, "voice")] {
+                let o = std::process::Command::new(&ff).current_dir(&d).args(["-v", "quiet", "-ss", "3", "-t", "9", "-i", "o.ts", "-map", &format!("0:a:{i}"), "-ac", "1", "-f", "f32le", "-"]).output().unwrap().stdout;
+                let x: Vec<f32> = o.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap()).abs()).collect();
+                let q: Vec<bool> = x.chunks(240).map(|c| c.iter().fold(0f32, |m, v| m.max(*v)) < 0.2).collect();
+                let holes = q.windows(2).filter(|w| !w[0] && w[1]).count();
+                println!("picture {:4.0} ms late, {what}: {:.1} s checked, {holes} holes, {} ms missing", late * 1000.0, x.len() as f64 / 48000.0, q.iter().filter(|q| **q).count() * 5);
+            }
+            let _ = std::fs::remove_dir_all(&d);
+        }
     }
 }

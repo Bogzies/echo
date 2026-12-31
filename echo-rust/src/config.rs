@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Names, folders, settings, and small helpers.
 use crate::theme;
 use serde_json::{json, Map, Value};
@@ -9,7 +10,7 @@ use windows_sys::Win32::System::Registry::*;
 #[cfg(feature = "ship")]
 mod id {
     pub const APP: &str = if cfg!(feature = "shiptest") { "Echo Ship Test" } else { "Echo" };
-    pub const VERSION: &str = "Beta V60";
+    pub const VERSION: &str = "Beta V61";
     pub const MENU_KEYS: &str = "ctrl+alt+c";
     pub const UPDATE_REPO: &str = "Echocapture/echo";
 }
@@ -92,7 +93,7 @@ pub fn defaults() -> Map<String, Value> {
     }
 }
 
-const ENCODERS: [&str; 8] = ["auto", "nvenc", "amf_direct", "amf", "qsv_direct", "qsv", "cpu", "gdi"];
+const ENCODERS: [&str; 9] = ["auto", "native", "nvenc", "amf_direct", "amf", "qsv_direct", "qsv", "cpu", "gdi"];
 
 impl Cfg {
     pub fn i(&self, k: &str) -> i64 {

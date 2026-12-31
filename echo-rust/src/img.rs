@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Pictures (RGBA, straight alpha) and everything that draws on them.
 use std::f32::consts::PI;
 

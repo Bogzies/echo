@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Echo: free game capture for Windows. (The Rust version.)
 #![windows_subsystem = "windows"]
 mod app;
@@ -9,8 +10,11 @@ mod hdr;
 mod img;
 mod lines;
 mod media;
+mod native;
 mod net;
+mod nvenc;
 mod overlay;
+mod played;
 mod recorder;
 mod report;
 mod rise;
@@ -22,6 +26,7 @@ mod text;
 mod theme;
 mod toast;
 mod tray;
+mod ts;
 mod unstick;
 mod win;
 
@@ -29,6 +34,9 @@ use windows_sys::Win32::UI::HiDpi::*;
 
 fn main() {
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE) };
+    if std::env::args().nth(1).as_deref() == Some("--capture") {
+        return native::run();
+    }
     #[cfg(not(feature = "ship"))]
     if std::env::args().nth(1).as_deref() == Some("--recorder") {
         return tests::recorder();

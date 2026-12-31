@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Echo itself: one loop that handles windows, timers and finished work, and everything the menu can do.
 use crate::config::*;
 use crate::img::Image;
@@ -159,6 +160,8 @@ pub struct App {
     game_pid: Option<u32>,
     game_streak: u32,
     last_game: Option<Instant>,
+    played: crate::played::Played, // which game was on the screen when: clips are named after it
+    game_shown: Option<(isize, u32, String)>, // the last game's window
     unstick: crate::unstick::Unstick,
     ask_gl: Option<AskGl>,
     asked_gl: Vec<String>, // asked since Echo started
@@ -279,6 +282,8 @@ impl App {
             last_app: None,
             game_pid: None,
             game_streak: 0,
+            played: Default::default(),
+            game_shown: None,
             last_game: None,
             unstick: Default::default(),
             ask_gl: None,
@@ -492,6 +497,7 @@ impl App {
         let post = self.post.clone();
         std::thread::spawn(move || {
             let (me, mut names) = (std::process::id(), HashMap::<String, String>::new());
+            let mut called = (0, String::new(), String::new()); // (pid, title, the name for its clips)
             loop {
                 std::thread::sleep(Duration::from_secs(1));
                 let h = win::foreground();
@@ -501,6 +507,11 @@ impl App {
                     continue;
                 }
                 let stem = win::stem_of(&path).to_lowercase();
+                let title = win::title(h);
+                if (called.0, &called.1) != (pid, &title) {
+                    called = (pid, title.clone(), win::name_from(&path, &title));
+                }
+                let clips = called.2.clone();
                 let name = if win::is_java(&stem) {
                     win::app_name(h) // (every Java game is the same .exe)
                 } else {
@@ -514,6 +525,7 @@ impl App {
                     let game = if path.is_empty() { win::covers_screen(h) } else { win::is_game(&path, h, &a.cfg.list("game_apps"), &a.cfg.list("not_game_apps")) };
                     // (what this game is called in the list of answers; every Java game is the same .exe)
                     let key = if win::is_java(&stem) { name.to_lowercase() } else { stem.clone() };
+                    a.note_game(h, pid, game, clips);
                     a.game_tick(Some((LastApp { stem, game, name: name.clone(), path }, pid)));
                     let help = game && a.capturing && a.cfg.b("unfreeze_games") && !a.cfg.list("opengl_off").contains(&key);
                     let screen = a.cfg.i("monitor");
@@ -578,6 +590,18 @@ impl App {
         info!("full-screen OpenGL recording stays {} for {key} (set by the user)", if yes { "on" } else { "off" });
         if !yes {
             self.toast("Turned off for this game", "To record it, play in borderless or windowed mode", Look::icon(icon::GAME).ms(6000));
+        }
+    }
+
+    /// Once a second: remember which game is on the screen.
+    fn note_game(&mut self, h: isize, pid: u32, game: bool, name: String) {
+        if game {
+            self.game_shown = (name != "Desktop").then_some((h, pid, name));
+        }
+        // a chat clicked on another screen: the game still shows
+        let shows = |g: isize| game || h != 0 && win::covers_screen(g) && win::on_other_screens(g, h);
+        if let Some((_, pid, name)) = self.game_shown.as_ref().filter(|g| shows(g.0)) {
+            self.played.saw(*pid, name.clone(), now());
         }
     }
 
@@ -824,8 +848,10 @@ impl App {
         self.saving += 1;
         // the buffer as it is now (a settings change can't swap it mid-save)
         let (rec, cfg, g, post, ff) = (self.rec.clone(), self.cfg.clone(), self.gallery.clone(), self.post.clone(), self.ff.clone());
+        let from = p.t - rec.buffered_seconds(p.t).min(sec as f64);
+        let app = self.played.mostly(from, p.t).unwrap_or_else(|| p.app.clone());
         std::thread::spawn(move || {
-            let out = out_path(&cfg, &p.app, p.t, "mp4", "");
+            let out = out_path(&cfg, &app, p.t, "mp4", "");
             match save_safely(&cfg, out, |path| rec.export(p.t - sec as f64, p.t, path)) {
                 Ok((dur, saved, here)) => {
                     let mut sub = clock(dur);
@@ -875,7 +901,7 @@ impl App {
         rec.set_rec_start(None);
         Toasts::set_recording(self, None);
         let toast = self.toast("Saving recording…", &clock(end - start), Look::icon(icon::VIDEO).busy());
-        let app = win::app_name(win::foreground());
+        let app = self.played.mostly(start, end).unwrap_or_else(|| win::app_name(win::foreground()));
         let (cfg, g, post, ff) = (self.cfg.clone(), self.gallery.clone(), self.post.clone(), self.ff.clone());
         std::thread::spawn(move || {
             let out = out_path(&cfg, &app, start, "mp4", " (recording)");

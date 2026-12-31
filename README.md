@@ -100,18 +100,16 @@ While watching or editing, click the video or press **Space** to pause. In Edit,
 
 Echo hands the video work to your graphics card's built-in video encoder, a separate part of the chip from the one that draws your game, so it barely touches your frame rate.
 
-Echo was rebuilt in Rust for Beta V60. While waiting for a game it now uses about 10 MB of RAM instead of 70 MB, and its menu opens in about 0.05 seconds.
+Measured with Echo Beta V61 on a 4K screen showing a moving picture, with game sound. Echo and its recorder together:
 
-The table is from before that, measured with Echo Beta V40, keeping the last 10 minutes with game sound, on a 4K screen showing moving 60 fps video:
+| What Echo is doing | CPU | RAM |
+|---|---|---|
+| Waiting for a game (*Only while gaming* on) | 0% | under 10 MB |
+| Capturing at 4K, 60 fps (the screen's own size) | 0.2% | about 20 MB |
+| Capturing at 1440p, 60 fps | 0.1% | about 20 MB |
+| Capturing at 1080p, 60 fps | 0.1% | about 20 MB |
 
-| What Echo is doing | CPU | RAM | Graphics card |
-|---|---|---|---|
-| Waiting for a game (*Only while gaming* on) | 0% | 70 MB | 0% |
-| Capturing at 4K, 60 fps (the screen's own size) | 0.3% (a tenth of one core) | 280 MB | 5% busy · video encoder 23% |
-| Capturing at 1440p, 60 fps | 2.3% (about ¾ of one core) | 410 MB | 10% busy · video encoder 13% |
-| Capturing at 1080p, 60 fps | 2.4% (about ¾ of one core) | 370 MB | 9% busy · video encoder 7% |
-
-<sub>Test PC: AMD Ryzen 9 9950X3D (16 cores), NVIDIA GeForce RTX 5090. CPU is the share of the whole processor, as Task Manager shows it; on a CPU with fewer cores the same work shows as a bigger share. Recording below your screen's size costs a bit more CPU, because Echo shrinks each frame first. Saving a clip briefly uses more while the file is written.</sub>
+<sub>Test PC: AMD Ryzen 9 9950X3D (16 cores), NVIDIA GeForce RTX 5090. CPU is the share of the whole processor, as Task Manager shows it; on a CPU with fewer cores the same work shows as a bigger share. RAM is what's in use, and it's higher for the first 10 seconds or so of a capture. Windows also sets aside more memory for the recorder than it uses. Other graphics cards can need more. Saving a clip briefly uses more while the file is written.</sub>
 
 Recent gameplay is kept on your drive, not in RAM: up to about 5–6 GB for 15 minutes, cleared when Echo closes.
 
@@ -138,5 +136,6 @@ Echo is free. If it saved a moment you love, you can [buy me a coffee on Ko-fi](
 
 <sub>© 2026 Echocapture and contributors. Echo is free software under the [GNU General Public License v3](LICENSE) or later:
 you can use, study, share and change it, as long as what you share stays under the same licence.
+If you use Echo's code in your own app, please keep the credit: [NOTICE.md](NOTICE.md) says how.
 Echo includes [FFmpeg](https://ffmpeg.org) (GNU GPL v3), which runs as a separate program. Its licence comes with the installer, and its source code is at
 [github.com/FFmpeg/FFmpeg](https://github.com/FFmpeg/FFmpeg/commit/946fcce07b).</sub>

@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! A capture's title under the preview: click it to type a new one. The file gets the same name; its date stays.
 use super::*;
 

@@ -85,4 +85,4 @@ that Echo shows before updating, so keep them short and written for players.
 ## Licence
 
 Echo is licensed under the [GNU GPL v3](LICENSE) (or any later version). By sending a change, you
-agree that it's shared under the same licence.
+agree that it's shared under the same licence, with the credit terms in [NOTICE.md](NOTICE.md).

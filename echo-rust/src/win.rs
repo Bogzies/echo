@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Windows itself: screens, windows that are one see-through picture, app names, processes.
 use crate::config::*;
 use crate::img::Image;
@@ -548,6 +549,11 @@ pub fn process_alive(pid: u32) -> bool {
     }
 }
 
+/// Are these two windows on different screens?
+pub fn on_other_screens(a: isize, b: isize) -> bool {
+    unsafe { MonitorFromWindow(a as HWND, MONITOR_DEFAULTTONEAREST) != MonitorFromWindow(b as HWND, MONITOR_DEFAULTTONEAREST) }
+}
+
 /// Full-screen and borderless games: no title bar, covering the whole screen.
 pub fn covers_screen(h: isize) -> bool {
     unsafe {
@@ -676,10 +682,14 @@ pub fn name_from(path: &str, title: &str) -> String {
     if n.is_empty() { "Desktop".into() } else { n }
 }
 
-pub fn app_name(h: isize) -> String {
+pub fn title(h: isize) -> String {
     let mut b = [0u16; 256];
     let n = unsafe { GetWindowTextW(h as HWND, b.as_mut_ptr(), 256) };
-    name_from(&window_exe(h).1, &String::from_utf16_lossy(&b[..n.max(0) as usize]))
+    String::from_utf16_lossy(&b[..n.max(0) as usize])
+}
+
+pub fn app_name(h: isize) -> String {
+    name_from(&window_exe(h).1, &title(h))
 }
 
 /// FileDescription and ProductName of an .exe (what Task Manager shows).
@@ -1052,6 +1062,10 @@ impl Proc {
             GetExitCodeProcess(self.handle as HANDLE, &mut c);
             Some(c)
         }
+    }
+    /// Return the memory it doesn't use to Windows.
+    pub fn trim_memory(&self) {
+        unsafe { SetProcessWorkingSetSize(self.handle as HANDLE, usize::MAX, usize::MAX) };
     }
     pub fn kill(&self) {
         let _ = self.child.lock().unwrap().kill();

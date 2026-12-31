@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! The report file from Settings > System > "Save a report": the PC's parts, Echo's settings and logs, how smooth
 //! the newest clips are, and the app crashes Windows noted this week. It is only saved on this PC: nothing is sent.
 use crate::config::*;

@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Only in the test build: lets a test program ask the running Echo what it's showing.
 use crate::app::App;
 use crate::config::*;

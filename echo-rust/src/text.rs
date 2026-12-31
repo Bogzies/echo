@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Text, drawn with FreeType and laid out the way Pillow does, so it lands on the same pixels.
 use crate::img::{Image, Rgba};
 use freetype_sys::*;

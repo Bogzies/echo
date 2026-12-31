@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Notices in the top-right corner, the update card, and the small "REC" capsule.
 use crate::app::App;
 use crate::config::*;

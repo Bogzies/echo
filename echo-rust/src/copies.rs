@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Small pictures of your captures, kept on this PC's own drive: the captures may be on a slow one.
 use crate::config::*;
 use crate::img::{self, Image};

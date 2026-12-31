@@ -1,3 +1,4 @@
+// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Full-screen OpenGL games that record as a frozen picture. When such a window covers the whole screen exactly, its
 //! pictures go straight to the monitor and no screen capture sees them. One row shorter, they go through Windows
 //! again. Echo only resizes the window from outside; nothing is put into the game.
