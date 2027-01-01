@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Recent captures and their thumbnails, the preview player, trimming, and the Recycle Bin. Nothing here draws.
 use crate::audio::{Frame, Speaker, RATE};
 use crate::config::*;

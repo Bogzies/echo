@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Which game was on the screen when: a clip is named after the game it mostly shows, also when that was closed
 //! before the clip was saved.
 use std::collections::HashMap;

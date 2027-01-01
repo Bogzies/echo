@@ -1,15 +1,13 @@
 <div align="center">
 
-# Echo
-
-**Save the moment after it happens.**
+<img src="images/banner.png" alt="Echo: save the moment after it happens. Waiting for a game: 10 MB RAM, 0% CPU. Capturing: 20 MB RAM, 0.3% CPU.">
 
 Echo quietly keeps the last few minutes of your game in the background.
 Something great happens? Press a key and keep it.
 
-[**⬇ Download Echo for Windows**](https://github.com/Echocapture/echo/releases/latest/download/Echo-Setup.exe)
+[**⬇ Download Echo for Windows**](https://github.com/Bogzies/echo/releases/latest/download/Echo-Setup.exe)
 
-Free and open source · Windows 10 & 11 (64-bit) · [What's new](https://github.com/Echocapture/echo/releases)
+Free and open source · Windows 10 & 11 (64-bit) · [What's new](https://github.com/Bogzies/echo/releases)
 
 </div>
 
@@ -78,7 +76,7 @@ Your voice and your PC's sound are saved separately, so you can mute either one,
 
 ## Install
 
-1. Click **[Download Echo](https://github.com/Echocapture/echo/releases/latest/download/Echo-Setup.exe)** and run `Echo-Setup.exe`.
+1. Click **[Download Echo](https://github.com/Bogzies/echo/releases/latest/download/Echo-Setup.exe)** and run `Echo-Setup.exe`.
 2. Windows may show **"Windows protected your PC"** because Echo is new and not yet well known.
    Click **More info → Run anyway**.
 3. Pick a folder for your videos and screenshots, then finish. Echo starts and shows
@@ -105,9 +103,9 @@ Measured with Echo Beta V61 on a 4K screen showing a moving picture, with game s
 | What Echo is doing | CPU | RAM |
 |---|---|---|
 | Waiting for a game (*Only while gaming* on) | 0% | under 10 MB |
-| Capturing at 4K, 60 fps (the screen's own size) | 0.2% | about 20 MB |
-| Capturing at 1440p, 60 fps | 0.1% | about 20 MB |
-| Capturing at 1080p, 60 fps | 0.1% | about 20 MB |
+| Capturing at 4K, 60 fps (the screen's own size) | 0.3% | about 20 MB |
+| Capturing at 1440p, 60 fps | 0.3% | about 20 MB |
+| Capturing at 1080p, 60 fps | 0.3% | about 20 MB |
 
 <sub>Test PC: AMD Ryzen 9 9950X3D (16 cores), NVIDIA GeForce RTX 5090. CPU is the share of the whole processor, as Task Manager shows it; on a CPU with fewer cores the same work shows as a bigger share. RAM is what's in use, and it's higher for the first 10 seconds or so of a capture. Windows also sets aside more memory for the recorder than it uses. Other graphics cards can need more. Saving a clip briefly uses more while the file is written.</sub>
 
@@ -123,8 +121,8 @@ Recent gameplay is kept on your drive, not in RAM: up to about 5–6 GB for 15 m
 
 Echo is made by one person, and it's open source so anyone can help.
 
-- **Found a bug?** [Report it](https://github.com/Echocapture/echo/issues/new?template=bug_report.yml). Your graphics card and the end of Echo's log help a lot.
-- **Have an idea?** [Suggest it](https://github.com/Echocapture/echo/issues/new?template=feature_request.yml).
+- **Found a bug?** [Report it](https://github.com/Bogzies/echo/issues/new?template=bug_report.yml). Your graphics card and the end of Echo's log help a lot.
+- **Have an idea?** [Suggest it](https://github.com/Bogzies/echo/issues/new?template=feature_request.yml).
 - **Want to code?** Echo is written in Rust. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to run it from source, build the installer and send a change.
   Help testing on **AMD** and **Intel** graphics cards is especially welcome.
 
@@ -134,7 +132,7 @@ Echo is free. If it saved a moment you love, you can [buy me a coffee on Ko-fi](
 
 ---
 
-<sub>© 2026 Echocapture and contributors. Echo is free software under the [GNU General Public License v3](LICENSE) or later:
+<sub>© 2026 Bogzies and contributors. Echo is free software under the [GNU General Public License v3](LICENSE) or later:
 you can use, study, share and change it, as long as what you share stays under the same licence.
 If you use Echo's code in your own app, please keep the credit: [NOTICE.md](NOTICE.md) says how.
 Echo includes [FFmpeg](https://ffmpeg.org) (GNU GPL v3), which runs as a separate program. Its licence comes with the installer, and its source code is at

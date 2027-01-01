@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Echo's sound: everything you hear plus your microphone, mixed into one steady stream for ffmpeg,
 //! paced by the clock so it stays in sync with the picture. Also the preview's speakers.
 use crate::{error, info, warn};

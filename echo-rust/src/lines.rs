@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! How loud a clip is along its length: the lines Edit draws under it. They're worked out once, right after a clip is
 //! saved, and kept: reading the sound out of a big clip takes as long as reading all of it, half a minute from a USB
 //! hard drive.

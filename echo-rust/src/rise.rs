@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Settings on its way out of the menu's dark and back into it: one dark shape that grows from the menu, lets go of
 //! it near the top and floats. Drawn here step by step; the real Settings window takes over once it's up.
 use crate::img::Image;

@@ -40,9 +40,9 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppName}
-AppPublisherURL=https://github.com/Echocapture/echo
-AppSupportURL=https://github.com/Echocapture/echo/issues
-AppUpdatesURL=https://github.com/Echocapture/echo/releases
+AppPublisherURL=https://github.com/Bogzies/echo
+AppSupportURL=https://github.com/Bogzies/echo/issues
+AppUpdatesURL=https://github.com/Bogzies/echo/releases
 #ifdef TestDir
 DefaultDirName={#TestDir}
 #else

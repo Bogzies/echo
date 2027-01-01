@@ -4,7 +4,7 @@ Thanks for wanting to help! Echo is a small project, and every bug report, fix a
 
 ## Reporting a bug
 
-[Open a bug report](https://github.com/Echocapture/echo/issues/new?template=bug_report.yml) and fill in
+[Open a bug report](https://github.com/Bogzies/echo/issues/new?template=bug_report.yml) and fill in
 the form. The most useful things to include:
 
 - Your Echo version (Settings → System, at the bottom).
@@ -15,7 +15,7 @@ the form. The most useful things to include:
 
 ## Suggesting an idea
 
-[Open an idea](https://github.com/Echocapture/echo/issues/new?template=feature_request.yml) and
+[Open an idea](https://github.com/Bogzies/echo/issues/new?template=feature_request.yml) and
 describe what you'd like Echo to do, and why.
 
 ## Working on the code

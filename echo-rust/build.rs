@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Puts the icon, the version details and the manifest into the exe.
 use std::{env, fs, path::PathBuf};
 
@@ -37,7 +37,7 @@ BEGIN
   BEGIN
    VALUE "FileDescription", "{name}"
    VALUE "ProductName", "{name}"
-   VALUE "CompanyName", "Echocapture"
+   VALUE "CompanyName", "Bogzies"
    VALUE "LegalCopyright", "GPL-3.0"
    VALUE "OriginalFilename", "{file}"
    VALUE "FileVersion", "{label}"

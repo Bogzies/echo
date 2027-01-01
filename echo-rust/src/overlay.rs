@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! The menu at the bottom of the screen: Create, recent gameplay, the preview and delete. (Settings is in
 //! settings.rs, Edit in edit.rs, the title box in title.rs: all parts of the same menu.)
 use crate::app::{free_name, App, Press};

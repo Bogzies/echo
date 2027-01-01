@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Names, folders, settings, and small helpers.
 use crate::theme;
 use serde_json::{json, Map, Value};
@@ -12,7 +12,7 @@ mod id {
     pub const APP: &str = if cfg!(feature = "shiptest") { "Echo Ship Test" } else { "Echo" };
     pub const VERSION: &str = "Beta V61";
     pub const MENU_KEYS: &str = "ctrl+alt+c";
-    pub const UPDATE_REPO: &str = "Echocapture/echo";
+    pub const UPDATE_REPO: &str = "Bogzies/echo";
 }
 #[cfg(not(feature = "ship"))]
 mod id {
@@ -25,11 +25,11 @@ mod id {
 pub use id::*;
 
 pub const SUPPORT_URL: &str = "https://ko-fi.com/echocapture";
-pub const RELEASES_PAGE: &str = "https://github.com/Echocapture/echo/releases";
+pub const RELEASES_PAGE: &str = "https://github.com/Bogzies/echo/releases";
 pub const NO_WINDOW: u32 = 0x08000000;
 
 pub fn bug_url() -> String {
-    format!("https://github.com/Echocapture/echo/issues/new?template=bug_report.yml&version={}", VERSION.replace(' ', "%20"))
+    format!("https://github.com/Bogzies/echo/issues/new?template=bug_report.yml&version={}", VERSION.replace(' ', "%20"))
 }
 
 pub fn data() -> &'static Path {

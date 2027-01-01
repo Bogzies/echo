@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Clips other programs recorded in HDR, shown (and edited) in the colors a normal screen has. Without this they'd
 //! look flat and grey. ffmpeg does it with a table made here once: that costs next to nothing.
 use crate::config::*;

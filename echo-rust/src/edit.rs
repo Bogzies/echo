@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Edit: trim, cut, volume, crop, speed and save a frame for videos; crop and blur for pictures. Nothing touches the
 //! file until Save, and what you see is what you get. (Part of the menu in overlay.rs, in a taller window.)
 use super::*;

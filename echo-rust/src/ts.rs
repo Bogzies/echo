@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Writes the buffer's pieces the way ffmpeg does: MPEG-TS files of a few seconds with one video and up to three sounds,
 //! and a list of when each begins and ends.
 use std::collections::VecDeque;

@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Echo's own recorder: the screen and the sound into the buffer's pieces without ffmpeg. It runs as a second copy of
 //! Echo (`--capture`), so a problem in a graphics driver can never take Echo itself down.
 use crate::{nvenc, ts};

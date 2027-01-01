@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! Settings: the panel in the middle of the screen, over the menu.
 use crate::app::{App, Post, KEYS_PAUSED};
 use crate::audio::{self, Meter};

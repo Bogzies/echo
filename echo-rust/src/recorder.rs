@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! The rolling buffer: ffmpeg records the screen and sound as short pieces, and saving joins them.
 use crate::config::*;
 use crate::win::{self, *};

@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! The video on its way between its small picture in the menu and the middle of the screen, and back.
 //! Windows gets the pictures once and does the moving and stretching (stage.rs). Where it can't, every step is drawn
 //! here and handed over in one piece.

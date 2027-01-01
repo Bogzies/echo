@@ -1,4 +1,4 @@
-// Echo - Copyright (C) 2026 Echocapture and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
+// Echo - Copyright (C) 2026 Bogzies and contributors. GPL-3.0-or-later, with the terms in NOTICE.md.
 //! NVIDIA's video encoder, used directly (nvEncodeAPI64.dll comes with the driver). Only what the recorder needs.
 use std::ffi::c_void;
 use windows::core::{s, w, GUID};
