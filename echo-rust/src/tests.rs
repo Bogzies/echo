@@ -72,6 +72,8 @@ pub fn recorder() {
             "start" => { r.start(); json!(null) }
             "stop" => { r.stop(); json!(null) }
             "details" => r.details(),
+            "status" => json!(r.status()),
+            "clock" => { CLOCK_SET.store(f(1) as i64, std::sync::atomic::Ordering::SeqCst); json!(now()) }
             "segments" => json!(r.segments()),
             "buffer" => { r.set_buffer(std::path::Path::new(&s(1)), f(2)); json!(null) }
             "export" => match r.export(f(1), f(2), std::path::Path::new(&s(3))) { Ok(d) => json!(d), Err(e) => json!({"error": e}) },

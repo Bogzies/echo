@@ -512,11 +512,11 @@ impl Overlay {
         let (vw, vh) = self.card.as_ref().map(|c| (c.vw, c.vh)).unwrap();
         let (id, post, ff, path) = (self.id, a.post.clone(), a.ff.clone(), cap.path.clone());
         if cap.video {
-            let (colors, easy) = {
+            let (colors, easy, len) = {
                 let i = cap.info.lock().unwrap();
-                (i.colors, i.card)
+                (i.colors, i.card, i.dur)
             };
-            let p = Player::new(&a.ff, &cap.path, (vw, vh), colors, a.cfg.f("preview_volume") as f32);
+            let p = Player::new(&a.ff, &cap.path, (vw, vh), len, colors, a.cfg.f("preview_volume") as f32);
             p.on_card(a.card_is_free(), easy);
             p.pair(split);
             self.player = Some(p);
@@ -928,7 +928,7 @@ impl Overlay {
         self.slide_menu(a);
         self.mode = Mode::EditAsk;
         self.title = "Leave without saving?".into();
-        self.items = vec![item(icon::SAVE, "Save", Act::AskSave), item(icon::DELETE, "Leave", Act::DropEdit).red().sub("Your changes are lost, the original stays as it is"), item(icon::BACK, "Keep editing", Act::BackToEdit)];
+        self.items = vec![item(icon::SAVE, "Save", Act::AskSave), item(icon::CLOSE, "Don't save", Act::DropEdit).red().sub("Your changes are lost, the original stays as it is"), item(icon::BACK, "Keep editing", Act::BackToEdit)];
         self.sel = 0;
         self.dirty = true;
     }
@@ -1961,11 +1961,11 @@ fn moved(p: [f64; 2], t: f64, others: &[[f64; 2]], dur: f64) -> [f64; 2] {
 
 /// A small new piece where the video is now (or in the biggest free space), to drag to size.
 fn room(taken: &[[f64; 2]], a: f64, b: f64, pos: f64, dur: f64) -> Option<[f64; 2]> {
-    let n = (dur * 0.1).clamp(0.3, 10.0);
+    let n = (dur * 0.1).max(0.3); // (however long the clip is: as wide on the line, easy to grab)
     let free = gaps(&taken, a, b);
     let size = |f: &(f64, f64)| f.1 - f.0;
     let f = free.iter().find(|f| f.0 <= pos && pos < f.1 && size(f) > n * 1.5).or_else(|| free.iter().max_by(|a, b| size(a).total_cmp(&size(b)))).copied()?;
-    let n = n.min(size(&f) * 0.4);
+    let n = n.min(size(&f) * 0.6);
     if n < 0.1 {
         return None;
     }
@@ -2087,6 +2087,19 @@ mod tests {
         p.crop = [0.7, 0.7, 0.3, 0.3];
         let (x, y, w, h) = p.crop_px((1919, 1079), true).unwrap();
         assert!(x + w <= 1919 && y + h <= 1079);
+    }
+
+    #[test]
+    fn a_new_part_is_easy_to_grab() {
+        for dur in [5.0, 60.0, 300.0, 1800.0] {
+            for pos in [0.0, dur / 2.0, dur] {
+                let [a, b] = room(&[], 0.0, dur, pos, dur).unwrap();
+                assert!((b - a) / dur > 0.09 && a >= 0.0 && b <= dur, "{dur} {pos}: {a} {b}");
+            }
+        }
+        // never over another one
+        let [a, b] = room(&[[0.0, 130.0], [170.0, 300.0]], 0.0, 300.0, 150.0, 300.0).unwrap();
+        assert!(a >= 130.0 && b <= 170.0 && b - a > 20.0);
     }
 
     #[test]

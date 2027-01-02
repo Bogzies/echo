@@ -10,7 +10,7 @@ body:
     attributes:
       label: Echo version
       description: Open Settings (the gear) and then System; the version is at the bottom.
-      placeholder: Beta V61
+      placeholder: Beta V62
     validations:
       required: true
   - type: input

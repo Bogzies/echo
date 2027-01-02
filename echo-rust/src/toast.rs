@@ -458,11 +458,21 @@ fn pill_tick(a: &mut App, start: f64) {
         a.animate(&win, (x, y, 255), 220, None);
     } else {
         win.redraw(&im);
+        if (win.x.get(), win.y.get()) != (x, y) {
+            win.place(x, y, win.alpha.get()); // (the screen has another size now)
+        }
     }
     a.after(1000, move |a| pill_tick(a, start));
 }
 
 impl Toasts {
+    /// The screen has another size: draw what's up for that, in its corner.
+    pub fn screen_changed(a: &mut App) {
+        let s = a.scale;
+        a.toasts.items.iter_mut().filter(|t| !t.closing && !t.morphing && t.size.0 > 0).for_each(|t| t.redraw(s));
+        layout(a);
+    }
+
     pub fn set_recording(a: &mut App, start: Option<f64>) {
         a.toasts.rec = start.map(|start| Pill { win: Layer::new(false, false), start, h: 0 });
         if let Some(t) = start {

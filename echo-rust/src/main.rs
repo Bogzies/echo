@@ -8,6 +8,7 @@ mod copies;
 mod fly;
 mod hdr;
 mod img;
+mod installer;
 mod lines;
 mod media;
 mod native;
@@ -36,6 +37,9 @@ fn main() {
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE) };
     if std::env::args().nth(1).as_deref() == Some("--capture") {
         return native::run();
+    }
+    if std::env::args().nth(1).as_deref() == Some("--installer") {
+        std::process::exit(installer::run());
     }
     #[cfg(not(feature = "ship"))]
     if std::env::args().nth(1).as_deref() == Some("--recorder") {

@@ -10,7 +10,7 @@ use windows_sys::Win32::System::Registry::*;
 #[cfg(feature = "ship")]
 mod id {
     pub const APP: &str = if cfg!(feature = "shiptest") { "Echo Ship Test" } else { "Echo" };
-    pub const VERSION: &str = "Beta V61";
+    pub const VERSION: &str = "Beta V62";
     pub const MENU_KEYS: &str = "ctrl+alt+c";
     pub const UPDATE_REPO: &str = "Bogzies/echo";
 }
@@ -132,7 +132,7 @@ impl Cfg {
             let ok = |v: &Value| match &d {
                 Value::Bool(_) => v.is_boolean(),
                 Value::Number(_) => v.as_f64().is_some_and(|f| {
-                    f >= 0.0 && (f > 0.0 || !["buffer_minutes", "fps", "quick_clip_seconds", "max_bitrate_mbps"].contains(&k.as_str()))
+                    f >= 0.0 && (f >= 1.0 || !["buffer_minutes", "fps", "quick_clip_seconds", "max_bitrate_mbps"].contains(&k.as_str()))
                 }),
                 Value::String(_) => v.is_string(),
                 Value::Array(_) if k == "clip_lengths_seconds" => {
@@ -178,7 +178,16 @@ impl Cfg {
 
     pub fn load() -> Cfg {
         let path = data().join("config.json");
-        let saved = match std::fs::read(&path) {
+        let mut read = std::fs::read(&path);
+        for _ in 0..8 {
+            // (another program, like a backup, can have it for a moment)
+            if !read.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            read = std::fs::read(&path);
+        }
+        let saved = match read {
             Ok(raw) => {
                 let text = String::from_utf8_lossy(&raw);
                 match serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) {
@@ -195,9 +204,13 @@ impl Cfg {
                     }
                 }
             }
-            Err(_) => {
+            Err(e) => {
                 let c = Cfg(defaults());
-                c.save();
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    c.save();
+                } else {
+                    error!("couldn't read config.json, using defaults for now: {e}"); // (the file stays as it is)
+                }
                 c.0
             }
         };
@@ -396,15 +409,53 @@ pub fn pretty_key(p: &str) -> String {
     c.next().map(|f| f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase()).unwrap_or_default()
 }
 
-/// Seconds since 1970.
+/// Tests: as if Windows' clock was set to another time, by this many seconds.
+#[cfg(not(feature = "ship"))]
+pub static CLOCK_SET: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// Windows' clock, in seconds since 1970. It can be set to another time at any moment (by hand, or from the internet
+/// shortly after the PC starts): only for names, and for what other programs say.
+pub fn windows_time() -> f64 {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    #[cfg(not(feature = "ship"))]
+    let t = t + CLOCK_SET.load(std::sync::atomic::Ordering::SeqCst) as f64;
+    t
+}
+
+/// Echo's own clock, which everything recorded counts by: Windows' time when Echo started, and then simply on.
 pub fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+    static START: OnceLock<(f64, std::time::Instant)> = OnceLock::new();
+    let (t, at) = START.get_or_init(|| (windows_time(), std::time::Instant::now()));
+    t + at.elapsed().as_secs_f64()
+}
+
+/// How much further Windows' clock is than Echo's own.
+pub fn clock_gap() -> f64 {
+    windows_time() - now()
 }
 
 pub fn local(t: f64) -> chrono::DateTime<chrono::Local> {
     chrono::DateTime::from_timestamp(t.floor() as i64, (t.rem_euclid(1.0) * 1e9) as u32).unwrap_or_default().into()
 }
 
+/// A moment on Echo's clock, for a file's name.
 pub fn stamp(t: f64) -> String {
-    local(t).format("%Y-%m-%d %H-%M-%S").to_string()
+    local(t + clock_gap()).format("%Y-%m-%d %H-%M-%S").to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fraction_never_becomes_zero() {
+        let mut m = defaults();
+        for k in ["buffer_minutes", "fps", "quick_clip_seconds", "max_bitrate_mbps"] {
+            m.insert(k.into(), json!(0.5));
+        }
+        let c = Cfg::clean(m);
+        for k in ["buffer_minutes", "fps", "quick_clip_seconds", "max_bitrate_mbps"] {
+            assert!(c.i(k) >= 1, "{k} = {}", c.i(k));
+        }
+    }
 }

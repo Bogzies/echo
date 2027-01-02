@@ -403,7 +403,7 @@ pub struct Overlay {
     pub sh: i32,
     pub y0: i32,
     pub win: Win,
-    press: Arc<Press>,
+    pub press: Arc<Press>,
     pub opened: Instant,
     pub mode: Mode,
     title: String,
@@ -1319,11 +1319,11 @@ impl Overlay {
         let p = self.player.get_or_insert_with(|| {
             self.ctl_until = Instant::now() + Duration::from_millis(2500); // show the controls briefly
             self.shown_frame = 0;
-            let (colors, easy) = {
+            let (colors, easy, len) = {
                 let i = cap.info.lock().unwrap();
-                (i.colors, i.card)
+                (i.colors, i.card, i.dur)
             };
-            let p = Player::new(&a.ff, &cap.path, (card.vw, card.vh), colors, a.cfg.f("preview_volume") as f32);
+            let p = Player::new(&a.ff, &cap.path, (card.vw, card.vh), len, colors, a.cfg.f("preview_volume") as f32);
             p.on_card(a.card_is_free(), easy);
             p
         });
@@ -1789,7 +1789,7 @@ impl Overlay {
         self.fly = None;
         self.end_morph();
         if std::mem::take(&mut self.vol_dirty) {
-            a.cfg.save();
+            a.save_cfg();
         }
         self.stop_player();
         if let Some(c) = self.card.take() {
@@ -1818,7 +1818,7 @@ impl Overlay {
         };
         let now = self.card.as_ref().filter(|_| self.fly.is_none()).and_then(|c| c.picture());
         if std::mem::take(&mut self.vol_dirty) {
-            a.cfg.save();
+            a.save_cfg();
         }
         self.stop_player();
         self.go_back(a, pick);
@@ -2207,7 +2207,7 @@ impl Overlay {
         self.keep_edit();
         self.edit = None;
         if std::mem::take(&mut self.vol_dirty) {
-            a.cfg.save();
+            a.save_cfg();
         }
         (self.player, self.before) = (None, None);
         self.close_shelf(a);

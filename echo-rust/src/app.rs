@@ -237,6 +237,17 @@ fn save_safely<T>(cfg: &Cfg, out: PathBuf, mut write: impl FnMut(&Path) -> Resul
     Ok((write(&alt)?, alt, true))
 }
 
+/// The main screen as it is now: width, height, and how big Windows draws things on it.
+fn screen_now() -> (i32, i32, f32) {
+    // tests: pretend that the main screen is this one ("width,height,scale", or the same in <data>\size.txt)
+    #[cfg(not(feature = "ship"))]
+    if let Some([w, h, s]) = std::fs::read_to_string(data().join("size.txt")).ok().or(std::env::var("ECHO_SIZE").ok()).and_then(|v| <[f32; 3]>::try_from(v.split(',').filter_map(|n| n.trim().parse().ok()).collect::<Vec<_>>()).ok()) {
+        return (w as i32, h as i32, s);
+    }
+    let (w, h) = win::main_size();
+    (w, h, win::scale())
+}
+
 impl App {
     pub fn new() -> Option<App> {
         let cfg = Cfg::load();
@@ -252,13 +263,7 @@ impl App {
         WAKE.store(unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) } as isize, SeqCst);
         let p = post.clone();
         let gallery = Gallery::new(&ff, || videos_folder(&shared_cfg()), move || p.run(|a| a.with_ov(|o, a| o.gallery_changed(a))));
-        #[allow(unused_mut)]
-        let ((mut sw, mut sh), mut scale) = (win::main_size(), win::scale());
-        // tests: pretend that the main screen is this one ("width,height,scale")
-        #[cfg(not(feature = "ship"))]
-        if let Some([w, h, s]) = std::env::var("ECHO_SIZE").ok().and_then(|v| <[f32; 3]>::try_from(v.split(',').filter_map(|n| n.parse().ok()).collect::<Vec<_>>()).ok()) {
-            (sw, sh, scale) = (w as i32, h as i32, s);
-        }
+        let (sw, sh, scale) = screen_now();
         let mut a = App {
             rec: Recorder::new(&cfg, &ff),
             cfg,
@@ -485,6 +490,16 @@ impl App {
         self.capturing = true;
     }
 
+    /// The recorder was stopped: go on as before. (While a pause is still emptying the buffer, a new capture would lose
+    /// its first pieces to that: it starts within a second after it, see game_tick.)
+    fn capture_again(&mut self) {
+        if !self.stopping && (self.capturing || !self.cfg.games_only()) {
+            self.start_recorder();
+        } else {
+            self.idle_recorder();
+        }
+    }
+
     /// Not capturing: a recorder that was never started (it has nothing to save).
     fn idle_recorder(&mut self) {
         self.rec = Recorder::new(&self.cfg, &self.ff);
@@ -585,8 +600,8 @@ impl App {
         v.retain(|a| *a != key);
         v.push(key.clone());
         c.set(k, v);
-        c.save();
         self.set_cfg(c);
+        self.save_cfg();
         info!("full-screen OpenGL recording stays {} for {key} (set by the user)", if yes { "on" } else { "off" });
         if !yes {
             self.toast("Turned off for this game", "To record it, play in borderless or windowed mode", Look::icon(icon::GAME).ms(6000));
@@ -606,6 +621,7 @@ impl App {
     }
 
     fn game_tick(&mut self, front: Option<(LastApp, u32)>) {
+        self.look_at_screen();
         let always = !self.cfg.games_only();
         let Some((app, pid)) = front else {
             if always && !self.capturing && !self.stopping {
@@ -684,8 +700,8 @@ impl App {
             v.sort();
             c.set(k, v);
         }
-        c.save();
         self.set_cfg(c);
+        self.save_cfg();
         if game {
             self.last_game = None; // stop now, not after the usual while for coming back to a game
         }
@@ -775,10 +791,27 @@ impl App {
     }
 
     // -- saving ------------------------------------------------------------------------------
+    /// The main screen can get another size while Echo runs (a game in full screen, another monitor, Windows' settings).
+    fn look_at_screen(&mut self) {
+        let now = screen_now();
+        if now == (self.sw, self.sh, self.scale) || self.ov.as_ref().is_some_and(|o| o.modal) {
+            return;
+        }
+        info!("the main screen is {}x{} at {:.0}% now", now.0, now.1, now.2 * 100.0);
+        (self.sw, self.sh, self.scale) = now;
+        Toasts::screen_changed(self);
+        if let Some(p) = self.ov.as_ref().map(|o| o.press.clone()) {
+            self.with_ov(|o, a| o.close(a, false));
+            Overlay::open(self, p); // (it was made for the other size)
+            MENU_OPEN.store(true, SeqCst);
+        }
+    }
+
     pub fn toggle_menu(&mut self, p: Arc<Press>) {
         if self.ov.is_some() {
             self.with_ov(|o, a| o.close(a, true));
         } else {
+            self.look_at_screen();
             Overlay::open(self, p);
             MENU_OPEN.store(true, SeqCst);
         }
@@ -927,6 +960,15 @@ impl App {
         self.saving > 0 || self.rec.protected()
     }
 
+    /// Store the settings in use, and with them the changes that wait for a recording to end.
+    pub fn save_cfg(&self) {
+        let mut c = self.cfg.clone();
+        for (k, v) in &self.pending {
+            c.set(k, v.clone());
+        }
+        c.save();
+    }
+
     /// Video settings changed during a recording: put them into effect now it's saved.
     pub fn apply_pending(&mut self) {
         if !self.pending.is_empty() && self.rec.rec_start().is_none() && !self.busy_saving() && !self.quitting {
@@ -941,11 +983,7 @@ impl App {
         set_theme(c.s("menu_style"));
         self.set_cfg(c);
         self.rec.stop();
-        if self.capturing || !self.cfg.games_only() {
-            self.start_recorder();
-        } else {
-            self.idle_recorder();
-        }
+        self.capture_again();
         self.register_hotkeys();
     }
 
@@ -1209,7 +1247,13 @@ impl App {
             return;
         }
         self.say_update(&title, "Installing. Echo will be back in a few seconds.", 1.0);
-        self.after(1200, move |a| a.run_installer(path));
+        self.after(1200, move |a| {
+            if a.rec.rec_start().is_some() || a.busy_saving() {
+                a.install_downloaded(title, path); // something began in that moment: that goes first
+            } else {
+                a.run_installer(path);
+            }
+        });
     }
 
     /// Close Echo, then let the installer replace it (silently) and start the new Echo.
@@ -1226,7 +1270,7 @@ impl App {
             Ok(_) => std::process::exit(0),
             Err(e) => {
                 self.updating = false;
-                self.start_recorder();
+                self.capture_again();
                 self.register_hotkeys();
                 self.tray.show();
                 self.set_toast(self.update_toast, "Couldn't update Echo", &e.to_string(), Look::error().ms(8000));

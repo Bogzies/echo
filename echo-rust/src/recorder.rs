@@ -36,7 +36,7 @@ struct State {
     status: String,
     sigs: HashMap<String, String>, // buffer folder -> how it was recorded (what can be joined)
     split: std::collections::HashSet<String>, // buffer folders with your voice on its own as well
-    epochs: HashMap<String, f64>,  // buffer folder -> clock time its pictures and sound count from
+    epochs: HashMap<String, f64>,  // buffer folder -> the time (on Echo's clock) its pictures and sound count from
 }
 
 pub struct Recorder {
@@ -331,19 +331,25 @@ impl Recorder {
     }
 
     fn supervise(self: Arc<Self>) {
-        match self.pick_encoder() {
-            Ok((e, new)) => {
-                let mut st = self.st.lock().unwrap();
-                st.encoder = e;
-                st.new_grab = new;
-            }
-            Err(e) => {
-                if !self.stop.load(SeqCst) {
+        let mut tries = 0;
+        let (encoder, new_grab) = loop {
+            match self.pick_encoder() {
+                Ok(found) => break found,
+                Err(_) if self.stop.load(SeqCst) => return,
+                Err(e) => {
                     error!("{e}");
                     self.set_status(&format!("error: {e}"));
                 }
+            }
+            // it may work in a while (a driver was being updated, or the screen was off)
+            if self.wait_stop([30.0, 60.0, 120.0, 300.0][tries.min(3)]) {
                 return;
             }
+            tries += 1;
+        };
+        {
+            let mut st = self.st.lock().unwrap();
+            (st.encoder, st.new_grab) = (encoder, new_grab);
         }
         let mut fails = 0;
         while !self.stop.load(SeqCst) {
@@ -415,7 +421,8 @@ impl Recorder {
         for p in drop {
             let _ = std::fs::remove_dir_all(p);
         }
-        let epoch = (now() * 1000.0).round() / 1000.0;
+        let epoch = (windows_time() * 1000.0).round() / 1000.0; // (what records compares it with Windows' clock, once)
+        let epoch_here = epoch - clock_gap();
         let begin = Instant::now().checked_sub(Duration::from_secs_f64(SOUND_LATE)).unwrap_or_else(Instant::now);
         let plain = src.clone();
         let (src, map, v) = as_graph(src, v, Some(epoch));
@@ -463,7 +470,7 @@ impl Recorder {
         {
             let mut st = self.st.lock().unwrap();
             if clocked {
-                st.epochs.insert(name, epoch);
+                st.epochs.insert(name, epoch_here);
             }
             st.proc = Some(proc.clone());
             st.status = "recording".into();
@@ -528,7 +535,7 @@ impl Recorder {
         if c.t0.is_none() {
             c.t0 = epoch.or_else(|| {
                 let m = std::fs::metadata(folder.join("seg_000000.ts")).ok()?.created().ok()?;
-                Some(m.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64())
+                Some(m.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64() - clock_gap())
             });
         }
         let t0 = c.t0?;
@@ -667,7 +674,7 @@ impl Recorder {
             && last.iter().all(|(id, pts)| *pts >= first && reached(*pts, if *id != PICTURES && late { t + SOUND_LATE } else { t }))
     }
 
-    /// Save [a, b] (clock time) to `out`. Returns the length.
+    /// Save [a, b] (on Echo's clock) to `out`. Returns the length.
     pub fn export(&self, a: f64, b: f64, out: &Path) -> Result<f64, String> {
         self.protect_from(a);
         let r = self.export_now(a, b, out);

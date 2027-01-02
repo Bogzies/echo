@@ -65,13 +65,13 @@ pub fn main_size() -> (i32, i32) {
     unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) }
 }
 
+/// How big Windows draws things on the main screen, as it's set now (1.5: 150%).
 pub fn scale() -> f32 {
-    unsafe {
-        let dc = GetDC(null_mut());
-        let d = GetDeviceCaps(dc, LOGPIXELSX as i32);
-        ReleaseDC(null_mut(), dc);
-        d as f32 / 96.0
-    }
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    let (mut x, mut y) = (96u32, 96u32);
+    // SAFETY: fills in two numbers; there is always a main screen.
+    unsafe { GetDpiForMonitor(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &mut x, &mut y) };
+    x.max(96) as f32 / 96.0
 }
 
 pub fn win11() -> bool {
@@ -110,6 +110,7 @@ pub enum Ev {
     Close,
     Tray(u32),
     TaskbarMade,
+    Setup(u32), // how far the installer is, of 1000
     #[cfg(not(feature = "ship"))]
     Test(u32),
 }
@@ -128,6 +129,7 @@ pub fn next_event() -> Option<(isize, Ev)> {
 static TASKBAR: AtomicU32 = AtomicU32::new(0);
 pub const WM_TRAY: u32 = WM_APP + 7;
 pub const WM_TEST: u32 = WM_APP + 8;
+const WM_SETUP: u32 = WM_APP + 9; // (also in installer/Echo.iss)
 
 unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let id = h as isize;
@@ -175,6 +177,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             return 1;
         }
         WM_TRAY => push(Ev::Tray(l as u32)),
+        WM_SETUP => push(Ev::Setup(w as u32)),
         #[cfg(not(feature = "ship"))]
         WM_TEST => push(Ev::Test(w as u32)),
         WM_QUERYENDSESSION => return 1,
@@ -262,6 +265,23 @@ impl Layer {
     /// `shareable`: seen by Discord and other screen sharing (the menu); notices stay out of captures.
     pub fn new(activate: bool, shareable: bool) -> Win {
         Layer::with(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if activate { 0 } else { WS_EX_NOACTIVATE }, shareable)
+    }
+
+    /// An ordinary window, with a place in the taskbar: the installer's.
+    pub fn app(title: &str) -> Win {
+        let l = Layer::with(WS_EX_LAYERED | WS_EX_APPWINDOW, true);
+        let name = wide(title);
+        // SAFETY: plain calls on this thread's own window. Icon 1 is the one in this exe (build.rs).
+        unsafe {
+            let h = l.hwnd as HWND;
+            SetWindowLongPtrW(h, GWL_STYLE, (WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX) as isize);
+            SetWindowTextW(h, name.as_ptr());
+            let i = LoadIconW(GetModuleHandleW(null()), 1 as *const u16);
+            for k in [ICON_SMALL, ICON_BIG] {
+                SendMessageW(h, WM_SETICON, k as usize, i as isize);
+            }
+        }
+        l
     }
 
     /// A window with no pixels of its own: for a stage (stage.rs) to show pictures in.
@@ -729,7 +749,7 @@ fn exe_info(path: &str) -> Vec<String> {
 }
 
 fn folder_key(n: &str) -> String {
-    n.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect()
+    n.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect() // (letters of every alphabet)
 }
 
 /// base\name, reusing a folder for the same game even if it's written a little differently.
@@ -976,6 +996,33 @@ pub fn beat(t: std::time::Instant, ms: f64) -> std::time::Instant {
     std::time::Instant::now() + std::time::Duration::from_secs_f64((next - now).clamp(0.0, 100.0) / 1000.0)
 }
 
+/// Does Windows want to see animations? (Settings, Accessibility, Visual effects)
+pub fn animations() -> bool {
+    let mut on = 1i32;
+    // SAFETY: fills in four bytes.
+    unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) == 0 || on != 0 }
+}
+
+/// Keep this thread's windows going until it's `until`.
+pub fn wait_until(until: std::time::Instant) {
+    // (an event that never comes: wait_event wants one)
+    thread_local!(static NEVER: HANDLE = unsafe { CreateEventW(null(), 0, 0, null()) });
+    loop {
+        // SAFETY: plain calls on this thread's messages.
+        unsafe {
+            let mut m: MSG = std::mem::zeroed();
+            while PeekMessageW(&mut m, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+        }
+        if std::time::Instant::now() >= until {
+            return;
+        }
+        wait_event(NEVER.with(|h| *h), Some(until));
+    }
+}
+
 /// Wait until something happens for this thread, `wake` is set, or it's `until`: exact to a fraction of a millisecond
 /// when that's soon, for animations.
 pub fn wait_event(wake: HANDLE, until: Option<std::time::Instant>) {
@@ -1212,7 +1259,13 @@ fn named_vk(k: &str) -> Option<u32> {
         "volume up" => 0xAF,
         "volume down" => 0xAE,
         "volume mute" => 0xAD,
-        _ => return None,
+        // (the same signs as on other keys, but keys of their own)
+        "num times" => 0x6A,
+        "num plus" => 0x6B,
+        "num minus" => 0x6D,
+        "num point" => 0x6E,
+        "num divide" => 0x6F,
+        _ => return k.strip_prefix("num ").and_then(|n| n.parse().ok()).filter(|n| *n < 10).map(|n: u32| 0x60 + n),
     })
 }
 
@@ -1285,7 +1338,7 @@ fn vk_mod(vk: u32) -> Option<(u32, &'static str)> {
 }
 
 fn vk_name(vk: u32) -> Option<String> {
-    const NAMES: [&str; 28] = ["space", "enter", "tab", "backspace", "insert", "delete", "home", "end", "page up", "page down", "up", "down", "left", "right", "print screen", "pause", "scroll lock", "esc", "caps lock", "num lock", "menu", "play/pause media", "next track", "previous track", "stop media", "volume up", "volume down", "volume mute"];
+    const NAMES: [&str; 33] = ["num times", "num plus", "num minus", "num point", "num divide", "space", "enter", "tab", "backspace", "insert", "delete", "home", "end", "page up", "page down", "up", "down", "left", "right", "print screen", "pause", "scroll lock", "esc", "caps lock", "num lock", "menu", "play/pause media", "next track", "previous track", "stop media", "volume up", "volume down", "volume mute"];
     if let Some(n) = NAMES.iter().find(|n| named_vk(n) == Some(vk)) {
         return Some(n.to_string());
     }
@@ -1293,7 +1346,7 @@ fn vk_name(vk: u32) -> Option<String> {
         return Some(format!("f{}", vk - 0x6F));
     }
     if (0x60..=0x69).contains(&vk) {
-        return Some(((b'0' + (vk - 0x60) as u8) as char).to_string());
+        return Some(format!("num {}", vk - 0x60));
     }
     let c = unsafe { MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR) } & 0x7FFF;
     char::from_u32(c).filter(|c| !c.is_control()).map(|c| if c == '+' { "plus".into() } else { c.to_lowercase().to_string() })
@@ -1308,6 +1361,8 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             HOOK.with(|h| {
                 let mut h = h.borrow_mut();
                 if !up {
+                    // a key let go while the PC was locked (Windows+L) never told us so
+                    h.down.retain(|v| *v == vk || GetAsyncKeyState(*v as i32) < 0);
                     let first = h.down.insert(vk);
                     if first && h.fire.is_some() {
                         let mods = h.down.iter().filter_map(|v| vk_mod(*v)).fold(0, |a, m| a | m.0);
@@ -1486,6 +1541,24 @@ pub fn instance() -> String {
 #[cfg(test)]
 mod checks {
     use super::*;
+
+    #[test]
+    fn games_in_other_alphabets_get_their_own_folder() {
+        for (a, b) in [("Герои 3", "Ведьмак 3"), ("三國志 14", "信長の野望 14"), ("Pokémon 2", "Pokmon 2")] {
+            assert_ne!(folder_key(a), folder_key(b), "{a}, {b}");
+        }
+        for (a, b) in [("Half-Life 2", "half life 2"), ("DOOM™ Eternal", "Doom Eternal"), ("Ведьмак 3", "ВЕДЬМАК: 3")] {
+            assert_eq!(folder_key(a), folder_key(b), "{a}, {b}");
+        }
+    }
+
+    #[test]
+    fn every_key_is_registered_as_itself() {
+        for vk in (0x60..=0x6B).chain(0x6D..=0x6F).chain(0x70..=0x87).chain(0x30..=0x39).chain(0x41..=0x5A) {
+            let name = vk_name(vk).unwrap_or_default();
+            assert_eq!(parse_keys(&format!("ctrl+alt+{name}")), Some((3, vk)), "{vk:#x} is called {name:?}");
+        }
+    }
 
     #[test]
     fn java_games_are_named_by_their_window() {

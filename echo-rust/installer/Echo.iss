@@ -84,6 +84,9 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Name: "autostart"; Description: "Start Echo automatically when I sign in to Windows"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
+; the installer's own window (src/installer.rs): Echo itself, unpacked first and under another name, because Echo.exe gets
+; closed while installing. It's the same file as below, so the download doesn't grow.
+Source: "{#SrcDir}\{#Exe}"; DestName: "EchoSetupWindow.exe"; Flags: dontcopy
 Source: "{#SrcDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\installer\README.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\installer\ffmpeg-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -114,8 +117,15 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM {#Exe} /T"; Flags: runhidden
 Type: filesandordirs; Name: "{localappdata}\{#AppName}"
 
 [Code]
+const
+  WM_SETUP = $8009;  { also in src/win.rs: how far the installing is, of 1000 }
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\';
+
 var
   FolderPage: TInputDirWizardPage;
+  Window: Longint;  { Echo's own installer window that started this silent run, or 0 }
+
+function PostMessage(Wnd, Msg, W, L: Longint): Longint; external 'PostMessageW@user32.dll stdcall';
 
 function ShellFolder(Name, Fallback: String): String;
 begin
@@ -125,9 +135,68 @@ begin
     Result := AddBackslash(ExpandConstant('{%USERPROFILE}')) + Fallback;
 end;
 
-procedure InitializeWizard;
+function LastFolder: String;
+begin
+  { On an update, keep the folder chosen last time }
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Software\{#AppName}', 'VideosFolder', Result) then
+    Result := ShellFolder('My Video', 'Videos') + '\{#AppName}';
+end;
+
+function Quoted(S: String): String;
+begin
+  { (a backslash right before the closing quote would hide the quote) }
+  if (S <> '') and (S[Length(S)] = '\') then
+    S := S + '\';
+  Result := ' "' + S + '"';
+end;
+
+function YesNo(B: Boolean): String;
+begin
+  if B then Result := ' 1' else Result := ' 0';
+end;
+
+function InitializeSetup: Boolean;
 var
-  V: String;
+  Key, Dir, Tasks, V: String;
+  Installed: Boolean;
+  Code: Integer;
+begin
+  Result := True;
+  Window := StrToIntDef(ExpandConstant('{param:WINDOW|0}'), 0);
+  { Updates run silently: no window. /PLAIN=1 asks for the ordinary wizard. }
+  if WizardSilent or (ExpandConstant('{param:PLAIN|0}') = '1') then
+    Exit;
+  Key := UninstallKey + Copy('{#Id}', 2, 100) + '_is1';
+  Installed := RegQueryStringValue(HKEY_CURRENT_USER, Key, 'Inno Setup: App Path', Dir) and DirExists(Dir);
+  if not Installed then
+#ifdef TestDir
+    Dir := '{#TestDir}';
+#else
+    Dir := ExpandConstant('{localappdata}\Programs\{#AppName}');
+#endif
+  Tasks := 'desktopicon';
+  if Installed then
+    RegQueryStringValue(HKEY_CURRENT_USER, Key, 'Inno Setup: Selected Tasks', Tasks);
+  try
+    ExtractTemporaryFile('EchoSetupWindow.exe');
+    if Exec(ExpandConstant('{tmp}\EchoSetupWindow.exe'), '--installer' + Quoted(ExpandConstant('{srcexe}')) + Quoted('{#Exe}') +
+            Quoted(Dir) + Quoted(LastFolder) + YesNo(Pos('desktopicon', Tasks) > 0) +
+            YesNo(RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#AppName}', V)) +
+            YesNo(Installed), '', SW_SHOW, ewWaitUntilTerminated, Code) then
+      { 0: installed, 1: closed by the user. Anything else: go on with the ordinary wizard. }
+      Result := (Code <> 0) and (Code <> 1);
+  except
+    Log('The window could not open: ' + GetExceptionMessage);
+  end;
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+begin
+  if (Window <> 0) and (MaxProgress > 0) then
+    PostMessage(Window, WM_SETUP, Round(CurProgress * 1000.0 / MaxProgress), 0);
+end;
+
+procedure InitializeWizard;
 begin
   FolderPage := CreateInputDirPage(wpSelectTasks,
     'Where should Echo save your captures?',
@@ -135,10 +204,9 @@ begin
     'You can change it any time in Echo''s Settings (the gear in the menu).',
     False, '{#AppName}');
   FolderPage.Add('Videos and screenshots:');
-  { On an update, keep the folder chosen last time }
-  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Software\{#AppName}', 'VideosFolder', V) then
-    V := ShellFolder('My Video', 'Videos') + '\{#AppName}';
-  FolderPage.Values[0] := V;
+  FolderPage.Values[0] := ExpandConstant('{param:CLIPS|}');
+  if FolderPage.Values[0] = '' then
+    FolderPage.Values[0] := LastFolder;
 end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
@@ -161,6 +229,11 @@ begin
     RegWriteStringValue(HKEY_CURRENT_USER, 'Software\{#AppName}', 'VideosFolder', FolderPage.Values[0]);
     { Screenshots now share the videos folder: the old separate setting is no longer used }
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\{#AppName}', 'ScreenshotsFolder');
+    { Switched off in Echo's own window: take away what an earlier install made }
+    if (Window <> 0) and not WizardIsTaskSelected('autostart') then
+      RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#AppName}');
+    if (Window <> 0) and not WizardIsTaskSelected('desktopicon') then
+      DeleteFile(ExpandConstant('{autodesktop}\{#AppName}.lnk'));
   end;
 end;
 

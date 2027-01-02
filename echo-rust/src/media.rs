@@ -1034,6 +1034,7 @@ struct Shared {
     ff: PathBuf,
     path: PathBuf,
     size: (i32, i32),
+    len: f64, // how long the video is; 0: not known
     gen: AtomicU64,
     paused: AtomicBool,
     wait: AtomicBool, // show the first picture, but don't start yet
@@ -1106,6 +1107,14 @@ pub struct Player {
 }
 
 impl Shared {
+    /// Something else plays from now on, and isn't paused. (With the picture locked: what played before can't show
+    /// another one, or pause this, in between.)
+    fn next_gen(&self) -> u64 {
+        let _f = self.frame.lock().unwrap();
+        self.paused.store(false, SeqCst);
+        self.gen.fetch_add(1, SeqCst) + 1
+    }
+
     fn live(&self, gen: u64) -> bool {
         self.gen.load(SeqCst) == gen
     }
@@ -1225,9 +1234,28 @@ impl Shared {
         h
     }
 
+    /// Can the video be read? (A USB drive sometimes vanishes for a moment.)
+    fn there(&self) -> bool {
+        std::fs::File::open(&self.path).is_ok()
+    }
+
+    /// Wait until the video can be read (again). False: something else plays by now.
+    fn wait_for_file(&self, gen: u64) -> bool {
+        while self.live(gen) {
+            if self.there() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        false
+    }
+
     /// Play the pieces one after the other, over and over, beginning with piece `i` at `t`.
     fn run(self: Arc<Self>, gen: u64, segs: Vec<Seg>, mut i: usize, mut t: f64, mut hold: bool, mut ahead: Option<Arc<Ahead>>) {
         let _fine = FineTimer::new();
+        if !self.wait_for_file(gen) {
+            return ahead.iter().for_each(|h| h.cancel());
+        }
         let hdr = if let Colors::Hdr { full } = self.colors() { Some(crate::hdr::Fast::get(full)) } else { None };
         struct Coming(Option<Arc<Ahead>>); // the piece after this one
         impl Drop for Coming {
@@ -1239,6 +1267,7 @@ impl Shared {
         }
         let mut coming = Coming(None);
         let mut pool: Vec<Pixels> = vec![];
+        let mut again = false; // carrying on where the video suddenly ended
         while self.live(gen) {
             if let Some(h) = &ahead {
                 while h.video.get().is_none() && self.live(gen) {
@@ -1348,11 +1377,14 @@ impl Shared {
                     }
                     start += from.elapsed();
                 }
-                if !self.live(gen) {
-                    break;
-                }
                 {
                     let mut f = self.frame.lock().unwrap();
+                    if !self.live(gen) {
+                        break;
+                    }
+                    if std::mem::take(&mut hold) {
+                        self.paused.store(true, SeqCst); // show this one picture, then wait paused
+                    }
                     f.0 += 1;
                     f.1 = Some(buf.clone());
                     *self.pos.lock().unwrap() = t + n as f64 / FPS * speed;
@@ -1360,17 +1392,44 @@ impl Shared {
                 pool.push(buf);
                 n += 1;
                 settle();
-                if hold {
-                    hold = false; // show this one picture, then wait paused
-                    self.paused.store(true, SeqCst);
-                }
             }
             drop(pipe);
             proc.end();
             if !self.live(gen) {
                 return;
             }
-            if behind || (n == 0 && how != HELP) {
+            // Did the drive vanish? Then nobody is too slow: wait for it, and carry on from here.
+            let odd = behind || n == 0;
+            let gone = !self.there() || odd && {
+                std::thread::sleep(Duration::from_millis(300)); // (Windows may need a moment to notice)
+                !self.there()
+            };
+            // (back already, or cut off while it was paused: it ended long before it should)
+            let end = if self.len > 0.0 { b.unwrap_or(self.len).min(self.len) } else { b.unwrap_or(0.0) };
+            again &= n < 60; // (it played on well since then)
+            let early = !odd && !again && t + n as f64 / FPS * speed < end - speed.max(1.0);
+            if gone || early {
+                if gone {
+                    info!("preview: the video can't be reached, waiting for it");
+                }
+                self.procs.lock().unwrap().iter().for_each(|p| p.end());
+                if let Some(h) = coming.0.take() {
+                    h.cancel();
+                }
+                if !self.wait_for_file(gen) {
+                    return;
+                }
+                if gone {
+                    info!("preview: the video is back");
+                }
+                if n > 0 {
+                    t = *self.pos.lock().unwrap();
+                }
+                again = early;
+                continue;
+            }
+            // (ended at the same spot again: the file itself is damaged there, so on with the next piece)
+            if odd && how != HELP && !(n == 0 && again) {
                 let (who, next) = if how == CARD { ("graphics card", "processor") } else { ("processor", "graphics card") };
                 info!("preview: the {who} {}, using the {next}", if behind { "can't keep up" } else { "couldn't decode it" });
                 self.how.store(if how == CARD { SOFT } else { HELP }, SeqCst);
@@ -1381,6 +1440,7 @@ impl Shared {
             if n == 0 {
                 std::thread::sleep(Duration::from_millis(300)); // nothing decoded: don't spin
             }
+            again = false;
             self.procs.lock().unwrap().retain(|p| p.alive());
             i = (i + 1) % segs.len(); // the next piece, or back to the start
             t = segs[i].a;
@@ -1506,12 +1566,13 @@ fn fill(pipe: &mut impl Read, buf: &mut [u8]) -> usize {
 }
 
 impl Player {
-    pub fn new(ff: &Path, path: &Path, size: (i32, i32), colors: Option<Colors>, volume: f32) -> Player {
+    pub fn new(ff: &Path, path: &Path, size: (i32, i32), len: f64, colors: Option<Colors>, volume: f32) -> Player {
         Player {
             s: Arc::new(Shared {
                 ff: ff.into(),
                 path: path.into(),
                 size,
+                len,
                 gen: 0.into(),
                 paused: false.into(),
                 wait: false.into(),
@@ -1548,8 +1609,7 @@ impl Player {
     /// Play from `start` (default `a`), looping between a and b. `hold` shows just the picture at `start`.
     pub fn play(&mut self, a: f64, b: Option<f64>, start: Option<f64>, hold: bool, near: f64) {
         let s = &self.s;
-        let gen = s.gen.fetch_add(1, SeqCst) + 1;
-        s.paused.store(false, SeqCst);
+        let gen = s.next_gen();
         self.end_all();
         let mut t = start.unwrap_or(a);
         let mut ahead = self.ahead.take();
@@ -1573,8 +1633,7 @@ impl Player {
         let Some(first) = segs.get(i) else { return };
         let t = if first.b.is_none_or(|b| start < b - 0.02) { start.max(first.a) } else { first.a };
         self.prepare(None, 0.0);
-        let gen = self.s.gen.fetch_add(1, SeqCst) + 1;
-        self.s.paused.store(false, SeqCst);
+        let gen = self.s.next_gen();
         self.end_all();
         *self.s.pos.lock().unwrap() = t;
         let (s, segs) = (self.s.clone(), segs.to_vec());

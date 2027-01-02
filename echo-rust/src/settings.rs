@@ -177,7 +177,7 @@ fn rows(c: &Cfg) -> Vec<Row> {
 }
 
 /// Windows' folder picker. Blocks, so it runs on its own thread.
-fn choose_folder(owner: isize, title: &str, start: &str) -> windows::core::Result<Option<String>> {
+pub fn choose_folder(owner: isize, title: &str, start: &str) -> windows::core::Result<Option<String>> {
     use windows::core::HSTRING;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::*;
@@ -1096,27 +1096,37 @@ impl Pen<'_> {
         let used = match self.p.rows[i].kind {
             Kind::Toggle => {
                 self.switch(i, right, cy);
-                54.0
+                if self.p.rows[i].key == "check_updates" { 54.0 + 10.0 + self.check_now(right - 64.0, cy) } else { 54.0 }
             }
             Kind::Folder => self.button("Change", right, cy, None),
             Kind::Button(t, _) => {
                 let t = if self.p.testing && self.p.rows[i].key == "mic_test" { "Stop" } else { t };
-                self.button(t, right, cy, None)
+                let wide = (self.p.rows[i].tab == TABS.len() - 1).then_some(88.0); // (the System page's are all as wide)
+                self.button(t, right, cy, wide)
             }
             _ => 0.0,
         };
         self.head(i, x + 20.0, cy, w - 40.0 - used - 16.0);
     }
-    /// A taller card: the setting on top, its choices or its button under it.
+    /// A taller card: the setting on top, its choices under it.
     fn tile(&mut self, i: usize, x: f32, y: f32, w: f32, h: f32) {
         self.card(Some(i), x, y, w, h);
         let (a, b) = (y + h / 2.0 - 27.0, y + h / 2.0 + 33.0);
         self.head(i, x + 20.0, a, w - 40.0);
-        if let Kind::Button(t, _) = self.p.rows[i].kind {
-            self.button(t, x + w - 20.0, b, Some(w - 40.0));
-        } else {
-            self.choices(i, x + 20.0, b - 20.0, w - 40.0, 40.0);
+        self.choices(i, x + 20.0, b - 20.0, w - 40.0, 40.0);
+    }
+
+    /// The little button beside the switch for daily updates: a row of its own, on the other one's card.
+    fn check_now(&mut self, right: f32, cy: f32) -> f32 {
+        let (i, w) = (self.of("update_now"), 106.0);
+        let Kind::Button(t, _) = self.p.rows[i].kind else { return 0.0 };
+        self.button(t, right, cy, Some(w));
+        if i == self.p.sel {
+            self.plate(right - w, cy - 19.0, w, 38.0, 19.0, fg(14), Some((acc(225), 1.8)));
         }
+        let b = self.box4(right - w - 4.0, cy - 23.0, w + 8.0, 46.0);
+        self.at.rows.insert(0, (i, b)); // (looked at before the card under it)
+        w
     }
 
     fn button(&mut self, t: &str, right: f32, cy: f32, wide: Option<f32>) -> f32 {
@@ -1300,14 +1310,16 @@ impl Pen<'_> {
     }
 
     fn system(&mut self) {
-        let half = (WIDE - GAP) / 2.0;
-        for (k, key) in ["autostart", "check_updates", "update_now", "whats_new", "report_bug", "save_report"].into_iter().enumerate() {
-            let (i, x, line) = (self.of(key), SIDE + (k % 2) as f32 * (half + GAP), k / 2);
-            if line == 0 {
-                self.bar(i, x, TOP, half, 88.0);
-            } else {
-                self.tile(i, x, TOP + 88.0 + GAP + (line - 1) as f32 * (140.0 + GAP), half, 140.0);
-            }
+        let (half, h) = ((WIDE - GAP) / 2.0, 88.0);
+        let (right, second, third) = (SIDE + half + GAP, TOP + h + GAP, TOP + 2.0 * (h + GAP));
+        for (key, x, y, w) in [
+            ("autostart", SIDE, TOP, half),
+            ("check_updates", right, TOP, half),
+            ("whats_new", SIDE, second, WIDE),
+            ("report_bug", SIDE, third, half),
+            ("save_report", right, third, half),
+        ] {
+            self.bar(self.of(key), x, y, w, h);
         }
     }
 
